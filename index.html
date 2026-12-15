@@ -692,9 +692,6 @@ svg.leaflet-image-layer.leaflet-interactive path {
   input:focus { outline:none; border-color:var(--accent); background:#fff; box-shadow:0 0 0 4px rgba(59,91,255,.12); }
   button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   .two { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:10px; }
-  .presets { display:flex; gap:6px; flex-wrap:wrap; }
-  .presets button { border:0; background:var(--soft); color:var(--ink); border-radius:999px; padding:7px 14px; font:500 13px Inter,system-ui,sans-serif; cursor:pointer; }
-  .presets button:hover { background:#e6e8f0; }
   details summary { font-size:13px; color:var(--muted); cursor:pointer; }
   .go { background:var(--accent); color:#fff; border:0; border-radius:14px; padding:15px; font:600 16px Inter,system-ui,sans-serif; cursor:pointer; min-height:48px; box-shadow:0 6px 16px rgba(59,91,255,.3); transition:transform .1s, box-shadow .15s; }
   .go:hover { box-shadow:0 8px 22px rgba(59,91,255,.38); }
@@ -702,9 +699,9 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .go:disabled { opacity:.5; cursor:default; box-shadow:none; }
   #status { margin:14px 4px; font-size:14px; color:var(--muted); }
   #status.err { color:var(--err); background:#fdecec; padding:12px 14px; border-radius:14px; margin:14px 0; }
-  .loading { padding:18px 20px 20px; margin:14px 0; color:var(--ink); text-align:center; }
+  .loading { padding:16px 20px 18px; margin:14px 0; color:var(--ink); }
   .loading svg { width:100%; max-width:320px; height:auto; display:block; margin:0 auto 6px; }
-  .loading p { margin:4px 0 12px; font-size:14px; color:var(--muted); }
+  .loading p { margin:0; font-size:14px; color:var(--muted); }
   .prog { height:6px; background:var(--soft); border-radius:3px; overflow:hidden; }
   .prog div { height:100%; background:linear-gradient(90deg, var(--accent), #7b8cff); width:0; transition:width .4s; }
   .wheel { animation:spin .6s linear infinite; }
@@ -747,30 +744,53 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .found { font-size:12px; font-weight:400; color:var(--muted); }
   .found.ok { color:var(--lane); }
   .found.bad { color:var(--err); }
+  .found.guess { color:#b26a00; }
   .warn { background:#fff6e0; color:#8a5300; border-radius:12px; padding:10px 12px; font-size:13px; margin:0 0 12px; }
   #reach { margin:-4px 0 0; }
+  .field { display:grid; gap:6px; }
+  .lab { font-size:13px; font-weight:500; color:var(--muted); }
+  #vias { display:grid; gap:8px; }
+  .via { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; }
+  .via .found { grid-column:1 / -1; }
+  .x { border:0; background:var(--soft); width:44px; height:44px; border-radius:12px; font-size:18px; color:var(--muted); cursor:pointer; }
+  .add { justify-self:start; border:0; background:none; color:var(--accent); font:600 14px Inter,system-ui,sans-serif; padding:6px 0; cursor:pointer; }
+  .when { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr); gap:10px; align-items:start; }
+  @media (max-width:420px) { .when { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .when > label { grid-column:1 / -1; } }
+  .wheels { display:flex; align-items:center; gap:4px; background:var(--soft); border-radius:12px; padding:0 8px; height:108px; position:relative; }
+  .wheels::before { content:""; position:absolute; left:6px; right:6px; top:36px; height:36px; border-radius:9px; background:#fff; box-shadow:0 1px 3px rgba(14,18,32,.08); }
+  .wheel-box { position:relative; height:108px; overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-width:none; flex:1; text-align:center;
+               -webkit-mask-image:linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image:linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+  .wheel-box::-webkit-scrollbar { display:none; }
+  .wheel-box div { height:36px; line-height:36px; scroll-snap-align:center; font:600 18px Inter,system-ui,sans-serif; color:var(--ink); cursor:pointer; }
+  .wheel-box .pad { scroll-snap-align:none; }
+  .colon, .unit { position:relative; font-weight:600; color:var(--muted); }
+  .loadbar { position:relative; height:28px; margin-top:8px; }
+  .loadbar .track { position:absolute; left:0; right:0; bottom:0; height:4px; background:var(--soft); border-radius:2px; }
+  .loadbar .fill { position:absolute; left:0; bottom:0; height:4px; background:var(--accent); border-radius:2px; transition:width .6s ease; }
+  .loadbar .bike { position:absolute; bottom:4px; width:26px; height:18px; transform:translateX(-50%); transition:left .6s ease; color:var(--accent); }
   .note { font-size:12px; color:var(--muted); margin:16px 4px; text-align:center; }
 </style>
 </head>
 <body>
 <header><div class="in">
   <h1>Ride planner</h1>
-  <p>Road-bike loops on bike lanes, away from gravel, with the forecast built in.</p>
 </div></header>
 <main>
   <form id="f">
     <label>Start address: street and number, then town
       <input id="start" required placeholder="e.g. Prinsengracht 263, Amsterdam" autocomplete="street-address">
       <span class="found" id="startFound">A station or landmark works too, e.g. "Amsterdam Centraal". A town on its own means its centre.</span></label>
-    <label>Via (optional): a town (its centre) or a street address to ride through
-      <input id="via" placeholder="e.g. Edam" autocomplete="off">
-      <span class="found" id="viaFound"></span></label>
-    <div class="two">
-      <label>Date and start time <input id="time" type="datetime-local" required></label>
-      <label>Distance (km) <input id="dist" type="number" min="20" max="250" step="5" required value="80"></label>
+    <div class="field"><span class="lab">Via (optional): towns (their centre) or street addresses to ride through</span>
+      <div id="vias"></div>
+      <button class="add" id="addVia" type="button">+ Add a via point</button></div>
+    <div class="when">
+      <label>Date <input id="date" type="date" required></label>
+      <div class="field"><span class="lab">Start time</span>
+        <div class="wheels"><div class="wheel-box" id="hh"></div><span class="colon">:</span><div class="wheel-box" id="mm"></div></div></div>
+      <div class="field"><span class="lab">Distance</span>
+        <div class="wheels"><div class="wheel-box wide" id="km"></div><span class="unit">km</span></div></div>
     </div>
     <div class="warn" id="reach" hidden></div>
-    <div class="presets" id="presets"></div>
     <details><summary style="font-size:13px;color:var(--muted);cursor:pointer">Map background</summary>
       <label style="margin-top:8px">CARTO map key (optional, free from <a href="https://carto.com/basemaps/apikey/">carto.com/basemaps/apikey</a>)
         <input id="cartokey" placeholder="leave empty for the OpenStreetMap map" autocomplete="off"></label>
@@ -876,6 +896,29 @@ async function getJSON(url, tries = 4) {
   throw new Error(last);
 }
 const geoCache = {};
+// Spelling slips ("Schipol"): Nominatim needs exact names, so try Photon (typo-tolerant) and then
+// a few common Dutch spelling swaps, and say it's a guess.
+async function fuzzy(q) {
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch('https://photon.komoot.io/api/?limit=1&lat=52.37&lon=4.9&q=' + encodeURIComponent(q), { signal: ctl.signal });
+    const f = r.ok && (await r.json()).features[0];
+    if (f) { const p = f.properties, [lon, lat] = f.geometry.coordinates;
+      const centre = ['city','town','village','hamlet','district','locality'].includes(p.type) || p.osm_value === 'hamlet';
+      return [{ lat, lon, name: p.name, display_name: [p.name, p.city, p.country].filter(Boolean).join(', '),
+                addresstype: centre ? 'town' : p.type, address: { road: p.street, house_number: p.housenumber, city: p.city } }]; }
+  } catch {}
+  const swaps = [['p', 'ph'], ['y', 'ij'], ['ij', 'y'], ['ei', 'ij'], ['au', 'ou'], ['c', 'k'], ['k', 'c']];
+  const tries = new Set();
+  for (const [a, b] of swaps) for (let i = q.indexOf(a); i >= 0 && tries.size < 6; i = q.indexOf(a, i + 1))
+    tries.add(q.slice(0, i) + b + q.slice(i + a.length));
+  for (const t of tries) {
+    await sleep(1000);
+    const h = await getJSON('https://nominatim.openstreetmap.org/search?format=json&limit=1&addressdetails=1&countrycodes=nl,be,de,lu,fr&q=' + encodeURIComponent(t));
+    if (h.length) return h;
+  }
+  return [];
+}
 async function geocode(q) {
   if (geoCache[q]) return geoCache[q];
   // Searches the Netherlands and its neighbours, so "Kerkstraat 1, Edam" can't land in another country.
@@ -889,13 +932,15 @@ async function geocode(q) {
   if (!hasNumber) hits = await getJSON(url + '&featureType=settlement');
   if (!hits.length) { if (hasNumber || !q.includes(',')) await sleep(1000); hits = await getJSON(url); }
   const centre = !hasNumber && ['city','town','village','hamlet','municipality','suburb','neighbourhood','quarter'].includes(hits[0]?.addresstype);
+  let guessed = false;
+  if (!hits.length) { hits = await fuzzy(q); guessed = hits.length > 0; }
   if (!hits.length) throw new Error(`Couldn't find "${q}". Write it as street and number, then the town, e.g. "Prinsengracht 263, Amsterdam".`);
   await sleep(1000);
   const a = hits[0].address || {};
   const town = a.city || a.town || a.village || a.municipality || '';
   const street = a.road ? a.road + (a.house_number ? ' ' + a.house_number : '') : (hits[0].name || '');
   return geoCache[q] = { p: [+hits[0].lat, +hits[0].lon], name: hits[0].display_name,
-                         short: centre ? `${hits[0].name} (centre)` : (!hasNumber && hits[0].name ? [hits[0].name, town] : [street, town]).filter(Boolean).join(', ') || hits[0].display_name };
+                         guessed, short: centre ? `${hits[0].name} (centre)` : (!hasNumber && hits[0].name ? [hits[0].name, town] : [street, town]).filter(Boolean).join(', ') || hits[0].display_name };
 }
 async function forecast(p, startStr, hours) {
   const fields = 'temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code';
@@ -985,6 +1030,28 @@ async function tune(makePts, target, init, step) {
 function loopPts(start, b, r) {
   return [-40, 0, 40].map((a, i) => offset(start, b + a, r * (i === 1 ? 1.3 : 1)));
 }
+// Several via points: ride them in order around the loop, and if that's shorter than asked,
+// add one detour point pushed outwards on one of the legs (one candidate per leg).
+function orderVias(start, vias) {
+  const c = [start, ...vias].reduce((a, p) => [a[0] + p[0] / (vias.length + 1), a[1] + p[1] / (vias.length + 1)], [0, 0]);
+  const ang = p => Math.atan2(p[0] - c[0], p[1] - c[1]);
+  const a0 = ang(start);
+  return [...vias].sort((p, q) => ((ang(p) - a0 + 4 * Math.PI) % (2 * Math.PI)) - ((ang(q) - a0 + 4 * Math.PI) % (2 * Math.PI)));
+}
+function multiJobs(start, vias, target, base) {
+  const baseKm = base.km;
+  const pts = [start, ...vias, start];
+  const c = pts.slice(0, -1).reduce((a, p) => [a[0] + p[0] / (pts.length - 1), a[1] + p[1] / (pts.length - 1)], [0, 0]);
+  const list = [async () => base];  // the plain loop through the via points, already routed
+  if (baseKm >= target * 0.95) return list;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const out = hav(c, mid) > 0.5 ? bearing(c, mid) : bearing(a, b) + 90;
+    list.push(() => tune(d => [...pts.slice(0, i + 1), offset(mid, out, d), ...pts.slice(i + 1)], target,
+                         Math.max(1, (target - baseKm) / 2.2), (d, km) => Math.min(60, Math.max(0.5, d + (target - km) / 2.2))));
+  }
+  return list;
+}
 function jobs(start, via, target) {
   if (via && hav(start, via) < target / 6) {
     // Via point close to home (e.g. Schiphol on a 130 km ride): ride out through it and loop on
@@ -1054,34 +1121,39 @@ async function nameFerries(ferries) {
 
 // ---------- page ----------
 let ride = null, map = null;
-// Little cyclist on a rolling road, shown while a plan is being worked out.
-const CYCLIST = `<svg viewBox="0 0 320 110" aria-hidden="true">
-  <line class="dash" x1="0" y1="96" x2="320" y2="96" stroke="#c9cdda" stroke-width="3" stroke-linecap="round" stroke-dasharray="14 14"/>
-  <g transform="translate(110 14)">
-    <g class="wheel" style="transform-origin:28px 64px"><circle cx="28" cy="64" r="18" fill="none" stroke="#0e1220" stroke-width="3.5"/>
-      <path d="M28 46v36M10 64h36M15 51l26 26M41 51L15 77" stroke="#0e1220" stroke-width="1.2"/></g>
-    <g class="wheel" style="transform-origin:98px 64px"><circle cx="98" cy="64" r="18" fill="none" stroke="#0e1220" stroke-width="3.5"/>
-      <path d="M98 46v36M80 64h36M85 51l26 26M111 51L85 77" stroke="#0e1220" stroke-width="1.2"/></g>
-    <path d="M28 64 52 64 82 34 48 34 28 64M52 64 44 26M82 34 98 64M78 26h10M40 26h10" fill="none" stroke="#3b5bff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <g class="rider">
-      <path d="M46 24 66 8 86 22" fill="none" stroke="#0e1220" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M48 24 60 44 52 64M66 10 70 40 62 58" fill="none" stroke="#0e1220" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="74" cy="0" r="8" fill="#0e1220"/><path d="M64 -4q10-10 20 0" fill="#3b5bff"/>
-    </g>
-  </g></svg>`;
+// Small line-drawn bike that rides along the progress bar, at its position.
+const BIKE = `<svg class="bike" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <circle cx="5" cy="13" r="4"/><circle cx="21" cy="13" r="4"/><path d="M5 13 10 5h8l3 8M10 5l3 8h-8M13 13l5-8M8 3h4M17 3h3"/></svg>`;
 function status(msg, frac, err) {
-  $('status').className = err ? 'err' : '';
+  const el = $('status');
   if (frac != null && !err) {
-    $('status').innerHTML = `<div class="loading">${CYCLIST}<p>${esc(msg)}</p><div class="prog"><div style="width:${Math.round(frac * 100)}%"></div></div></div>`;
-  } else $('status').textContent = msg;
+    if (!el.querySelector('.loadbar')) {
+      el.className = '';
+      el.innerHTML = `<div class="loading"><p></p><div class="loadbar"><div class="track"></div><div class="fill"></div>${BIKE}</div></div>`;
+    }
+    const pct = Math.round(Math.min(1, Math.max(0, frac)) * 100);
+    el.querySelector('p').textContent = msg;
+    el.querySelector('.fill').style.width = pct + '%';
+    el.querySelector('.bike').style.left = `max(13px, min(calc(100% - 13px), ${pct}%))`;
+    return;
+  }
+  el.className = err ? 'err' : '';
+  el.textContent = msg;
 }
 // Shortest loop that can reach the via point and come back (road detours ~30% over the straight line).
 const minLoop = (s, v) => Math.ceil(hav(s.p, v.p) * 2 * 1.3 / 5) * 5;
 function checkReach() {
-  const s = geoCache[$('start').value.trim()], v = geoCache[$('via').value.trim()], km = +$('dist').value, el = $('reach');
-  if (s && v && km && minLoop(s, v) > km) {
-    el.textContent = `⚠️ ${v.short} is ${Math.round(hav(s.p, v.p))} km away: a loop through it needs about ${minLoop(s, v)} km. ` +
-                     `If you keep ${km} km, the planner will make it ${minLoop(s, v)} km.`;
+  const s = geoCache[$('start').value.trim()], vs = viaValues().map(q => geoCache[q]), km = +wheelVal('km'), el = $('reach');
+  if (!s || !km || !vs.length || vs.some(v => !v)) { el.hidden = true; return; }
+  // Rough minimum: straight lines start -> vias in loop order -> start, plus ~30% for roads.
+  const ordered = vs.length > 1 ? orderVias(s.p, vs.map(v => v.p)) : [vs[0].p];
+  const pts = [s.p, ...ordered, s.p];
+  let need = 0; for (let i = 1; i < pts.length; i++) need += hav(pts[i - 1], pts[i]);
+  need = Math.ceil(need * 1.3 / 5) * 5;
+  if (need > km) {
+    el.textContent = vs.length === 1
+      ? `⚠️ ${vs[0].short} is ${Math.round(hav(s.p, vs[0].p))} km away: a loop through it needs about ${need} km. If you keep ${km} km, the planner will make it ${need} km.`
+      : `⚠️ A loop through all your via points needs about ${need} km. If you keep ${km} km, the planner will make it longer.`;
     el.hidden = false;
   } else el.hidden = true;
 }
@@ -1095,7 +1167,7 @@ function show() {
     <div class="map" id="map"></div>
     <div class="info">
       ${ride.warn ? `<div class="warn">⚠️ ${esc(ride.warn)}</div>` : ''}
-      ${c.missKm > 0.5 ? `<div class="warn">⚠️ This loop passes ${c.missKm.toFixed(1)} km from ${esc(ride.viaShort)}, not through it.</div>` : ''}
+      ${c.missed.map(m => `<div class="warn">⚠️ This loop passes ${m.km.toFixed(1)} km from ${esc(m.name)}, not through it.</div>`).join('')}
       <div class="big"><b>${c.km.toFixed(1)} km</b><span>↗ ${c.ascent} m</span><span>option ${ride.i + 1} of ${ride.cands.length}</span></div>
       <div class="bar">${types.map(([t]) => `<div style="width:${c.kinds[t]}%;background:${COLORS[t]}"></div>`).join('')}</div>
       <div class="legend">${types.map(([t, l]) => `<span><span class="dot" style="background:${COLORS[t]}"></span>${l} ${c.kinds[t]}%</span>`).join('')}</div>
@@ -1174,24 +1246,37 @@ function download(c) {
 
 async function plan(e) {
   e.preventDefault();
-  const startQ = $('start').value.trim(), viaQ = $('via').value.trim(), time = $('time').value, asked = +$('dist').value;
+  const startQ = $('start').value.trim(), viaQs = viaValues(), time = `${$('date').value}T${wheelVal('hh')}:${wheelVal('mm')}`,
+        asked = +wheelVal('km');
   let target = asked;
-  try { localStorage.setItem('ride-planner', JSON.stringify({ startQ, viaQ, target: asked })); } catch {}
+  remember();
   $('go').disabled = true; $('out').innerHTML = '';
   try {
     status('Finding places…', 0.02);
-    const s = await geocode(startQ), v = viaQ ? await geocode(viaQ) : null;
-    // Too short to reach the via point: plan the shortest sensible loop through it and flag it.
-    let warn = '';
-    if (v && minLoop(s, v) > target) {
-      target = minLoop(s, v);
-      warn = `${asked} km isn't enough to reach ${v.short}, so this loop is longer than you asked.`;
+    const s = await geocode(startQ), vs = [];
+    for (const q of viaQs) vs.push(await geocode(q));
+    let warn = '', ordered = vs, baseKm = 0, base = null;
+    if (vs.length > 1) {
+      // Ride the via points in order around the loop; check how long that is before anything else.
+      ordered = orderVias(s.p, vs.map(v => v.p)).map(p => vs.find(v => v.p === p));
+      status('Measuring the loop through your via points…', 0.04);
+      base = await brouter([s.p, ...ordered.map(v => v.p), s.p]);
+      baseKm = base.km = +base.props['track-length'] / 1000;
+      if (baseKm > target * 1.05) {
+        target = Math.ceil(baseKm);
+        warn = `${asked} km isn't enough to reach all your via points, so this loop is longer than you asked.`;
+      }
+    } else if (vs.length === 1 && minLoop(s, vs[0]) > target) {
+      // Too short to reach the via point: plan the shortest sensible loop through it and flag it.
+      target = minLoop(s, vs[0]);
+      warn = `${asked} km isn't enough to reach ${vs[0].short}, so this loop is longer than you asked.`;
     }
-    status(`Start: ${s.short}${v ? ' · via ' + v.short : ''}. Getting the forecast…`, 0.05);
+    const v = vs.length === 1 ? vs[0] : null, viaShort = vs.map(x => x.short).join(', ');
+    status(`Start: ${s.short}${vs.length ? ' · via ' + viaShort : ''}. Getting the forecast…`, 0.06);
     let weather = null;
     try { weather = await forecast(s.p, time, target / 25); }
     catch (err) { if (err.message === OFFLINE_MSG) throw err; console.warn('forecast failed:', err.message); }
-    const list = jobs(s.p, v && v.p, target), cands = [];
+    const list = vs.length > 1 ? multiJobs(s.p, ordered.map(x => x.p), target, base) : jobs(s.p, v && v.p, target), cands = [];
     for (let i = 0; i < list.length; i++) {
       status(`Trying loop shape ${i + 1} of ${list.length}… (the free routing server is slow; this takes a few minutes)`, 0.08 + 0.85 * i / list.length);
       try {
@@ -1216,8 +1301,8 @@ async function plan(e) {
     for (const c of top) await nameFerries(c.ferries);
     const t0 = new Date(time).getTime();
     const now = weather && weather.reduce((b, w) => Math.abs(new Date(w.time) - t0) < Math.abs(new Date(b.time) - t0) ? w : b);
-    for (const c of top) c.missKm = v ? Math.min(...c.track.map(p => hav(p, v.p))) : 0;
-    ride = { cands: top, i: 0, start: s.p, startQ, viaQ, viaShort: v && v.short, target, asked, warn, time, now, kit: weather ? clothing(weather) : null };
+    for (const c of top) c.missed = vs.map(x => ({ name: x.short, km: Math.min(...c.track.map(p => hav(p, x.p))) })).filter(m => m.km > 0.5);
+    ride = { cands: top, i: 0, start: s.p, startQ, viaQ: vs.map(x => x.short.replace(/ \(centre\)$/, '')).join(', '), target, asked, warn, time, now, kit: weather ? clothing(weather) : null };
     status('');
     show();
   } catch (err) {
@@ -1231,28 +1316,69 @@ function nextSaturday9() {
   const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T09:00`;
 }
+// ---------- wheels (scroll pickers) ----------
+function makeWheel(id, values, initial, onChange) {
+  const box = $(id), H = 36;
+  box.innerHTML = '<div class="pad"></div>' + values.map(v => `<div data-v="${v}">${v}</div>`).join('') + '<div class="pad"></div>';
+  box.dataset.v = initial;
+  const sync = () => { const i = Math.round(box.scrollTop / H); const v = values[Math.max(0, Math.min(values.length - 1, i))];
+                       if (box.dataset.v != v) { box.dataset.v = v; onChange && onChange(); } };
+  let t; box.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(sync, 80); });
+  box.addEventListener('click', e => { const v = e.target.dataset.v; if (v != null) box.scrollTo({ top: values.indexOf(isNaN(+v) ? v : +v) * H, behavior: 'smooth' }); });
+  requestAnimationFrame(() => { box.scrollTop = Math.max(0, values.indexOf(initial)) * H; });
+}
+const wheelVal = id => $(id).dataset.v;
+
+// ---------- via rows ----------
+function addVia(value = '') {
+  const row = document.createElement('div');
+  row.className = 'via';
+  row.innerHTML = `<input placeholder="e.g. Edam" autocomplete="off" aria-label="Via point"><button class="x" type="button" aria-label="Remove via point">×</button><span class="found"></span>`;
+  const inp = row.querySelector('input');
+  inp.value = value;
+  inp.addEventListener('change', () => lookup(inp, row.querySelector('.found')));
+  row.querySelector('.x').onclick = () => { row.remove(); remember(); checkReach(); };
+  $('vias').appendChild(row);
+  return inp;
+}
+const viaValues = () => [...document.querySelectorAll('#vias input')].map(i => i.value.trim()).filter(Boolean);
+function remember() {
+  try { localStorage.setItem('ride-planner', JSON.stringify({ startQ: $('start').value.trim(), vias: viaValues(), target: +wheelVal('km'),
+                                                              hh: wheelVal('hh'), mm: wheelVal('mm') })); } catch {}
+}
+// Look the address up as soon as it's typed, so you see which place will be used before planning.
+async function lookup(inp, o) {
+  const q = inp.value.trim();
+  if (!q) { o.textContent = ''; checkReach(); return; }
+  o.className = 'found'; o.textContent = 'Looking it up…';
+  try {
+    const g = await geocode(q);
+    o.className = g.guessed ? 'found guess' : 'found ok';
+    o.textContent = g.guessed ? `? Not found as typed. Using: ${g.short}` : '✓ Found: ' + g.short;
+    checkReach(); remember();
+  } catch (e) { o.className = 'found bad'; o.textContent = e.message; }
+}
+
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem('ride-planner') || '{}'); } catch {}
 $('start').value = saved.startQ || 'Amsterdam Centraal';
-$('via').value = saved.viaQ ?? 'Edam';
-$('dist').value = saved.target || 80;
-$('time').value = nextSaturday9();
-$('presets').innerHTML = [50, 80, 100, 120].map(k => `<button type="button" data-k="${k}">${k} km</button>`).join('');
-$('presets').onclick = e => { const k = e.target.dataset.k; if (k) { $('dist').value = k; checkReach(); } };
-$('dist').addEventListener('input', checkReach);
-// Look up the remembered start and via right away, so the found addresses and any warning show on load.
-setTimeout(async () => { for (const id of ['start', 'via']) if ($(id).value.trim()) { $(id).dispatchEvent(new Event('change')); await sleep(1200); } }, 0);
+for (const v of saved.vias || (saved.viaQ != null ? [saved.viaQ] : ['Edam'])) if (v) addVia(v);
+if (!viaValues().length) addVia();
+$('addVia').onclick = () => addVia().focus();
+const sat = nextSaturday9();
+$('date').value = sat.slice(0, 10);
+$('date').min = new Date().toLocaleDateString('en-CA');
+const two = n => String(n).padStart(2, '0');
+makeWheel('hh', Array.from({ length: 24 }, (_, i) => two(i)), saved.hh || '09', remember);
+makeWheel('mm', ['00', '15', '30', '45'], saved.mm || '00', remember);
+makeWheel('km', Array.from({ length: 47 }, (_, i) => 20 + 5 * i), +(saved.target || 80), () => { checkReach(); remember(); });
+$('start').addEventListener('change', () => lookup($('start'), $('startFound')));
+// Look up the remembered start and via points right away, so the found addresses and any warning show on load.
+setTimeout(async () => {
+  await lookup($('start'), $('startFound'));
+  for (const row of document.querySelectorAll('#vias .via')) { await sleep(1100); await lookup(row.querySelector('input'), row.querySelector('.found')); }
+}, 0);
 $('f').addEventListener('submit', plan);
-// Look the address up as soon as it's typed, so you see which place will be used before planning.
-for (const [inp, out] of [['start', 'startFound'], ['via', 'viaFound']]) {
-  $(inp).addEventListener('change', async () => {
-    const q = $(inp).value.trim(), o = $(out);
-    if (!q) { o.textContent = ''; return; }
-    o.className = 'found'; o.textContent = 'Looking it up…';
-    try { const g = await geocode(q); o.className = 'found ok'; o.textContent = '✓ Found: ' + g.short; checkReach(); }
-    catch (e) { o.className = 'found bad'; o.textContent = e.message; }
-  });
-}
 try { $('cartokey').value = localStorage.getItem('carto-key') || ''; } catch {}
 $('cartokey').onchange = () => { try { localStorage.setItem('carto-key', $('cartokey').value.trim()); } catch {} if (ride) show(); };
 if (typeof L === 'undefined') status('The map library did not load.', null, true);
