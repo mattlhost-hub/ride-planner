@@ -751,7 +751,6 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .head h2 { margin:0; font-size:22px; font-weight:700; letter-spacing:.2px; }
   .head p { margin:3px 0 0; color:var(--muted); font-size:15px; }
   .map { height:380px; }
-  .map .leaflet-tile-pane { filter:grayscale(1) contrast(.85) brightness(1.06); opacity:.85; }
   .info { padding:16px; }
   .big { display:flex; align-items:baseline; gap:12px; margin:0 0 12px; flex-wrap:wrap; }
   .big b { font:700 44px/1 -apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,system-ui,sans-serif; letter-spacing:-.5px; }
@@ -776,6 +775,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .btn:active { opacity:.6; }
   .btn.main { background:var(--accent); color:#fff; font-weight:600; }
   .ferries { font-size:15px; display:grid; gap:4px; }
+  dialog { border:0; border-radius:14px; padding:20px 16px 12px; width:min(320px, 90vw); background:var(--card); color:var(--ink);
+           box-shadow:0 20px 60px rgba(0,0,0,.3); text-align:center; }
+  dialog::backdrop { background:rgba(0,0,0,.35); }
+  dialog h3 { margin:0 0 4px; font-size:17px; font-weight:600; }
+  dialog p { margin:0 0 12px; font-size:13px; color:var(--muted); }
+  dialog .acts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px; }
   .note { font-size:13px; color:var(--muted); margin:22px 16px; text-align:center; }
 </style>
 </head>
@@ -812,6 +817,15 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <input id="cartokey" placeholder="Leave empty for OpenStreetMap" autocomplete="off"></label>
     </details>
   </form>
+  <dialog id="nameDlg">
+    <form method="dialog" id="nameForm">
+      <h3>Name your ride</h3>
+      <p>This name shows in Garmin, Strava and Komoot.</p>
+      <input id="gpxName" required aria-label="Ride name" autocomplete="off">
+      <div class="acts"><button class="btn" value="cancel" type="button" id="nameCancel">Cancel</button>
+        <button class="btn main" value="ok" type="submit">Export</button></div>
+    </form>
+  </dialog>
   <div id="status" aria-live="polite"></div>
   <div id="out"></div>
   <p class="note">Routes: BRouter (OpenStreetMap data). Places: Nominatim. Weather: Open-Meteo. Map: Leaflet + OpenStreetMap. All free, called straight from this page.</p>
@@ -1207,7 +1221,7 @@ function show() {
   drawMap(c);
   $('rev').onclick = () => { reverse(c); show(); };
   $('next').onclick = () => { ride.i = (ride.i + 1) % ride.cands.length; show(); };
-  $('gpx').onclick = () => download(c);
+  $('gpx').onclick = () => askName(c);
 }
 function reverse(c) {
   c.track.reverse();
@@ -1249,17 +1263,28 @@ function drawMap(c) {
   L.circleMarker(ride.start, { radius: 7, color: '#000', fillColor: '#fff', fillOpacity: 1 }).addTo(map).bindTooltip('Start / finish');
   map.fitBounds(line, { padding: [16, 16] });
 }
-function download(c) {
-  // "105km ride - 15/12": distance to the nearest km and the ride date. That's the route name inside the
-  // GPX (what Garmin, Strava and Komoot show). File names can't hold "/" (browsers also refuse look-alike
-  // slashes), so the file is "105km ride - 15-12.gpx".
+// Ask for the name first (pre-filled with "105km ride - 15/12"), then export.
+function defaultName(c) {
   const [, mo, d] = ride.time.slice(0, 10).split('-');
-  const name = `${Math.round(c.km)}km ride - ${d}/${mo}`;
+  return `${Math.round(c.km)}km ride - ${d}/${mo}`;
+}
+function askName(c) {
+  const dlg = $('nameDlg');
+  $('gpxName').value = defaultName(c);
+  $('nameCancel').onclick = () => dlg.close();
+  $('nameForm').onsubmit = e => { e.preventDefault(); const n = $('gpxName').value.trim(); dlg.close(); if (n) download(c, n); };
+  dlg.showModal();
+  $('gpxName').select();
+}
+function download(c, chosen) {
+  // The name goes inside the GPX (what Garmin, Strava and Komoot show). File names can't hold "/" or
+  // similar characters (browsers also refuse look-alike slashes), so those become "-" in the file name.
+  const name = chosen || defaultName(c);
   const pts = c.track.map(([la, lo, e]) => `<trkpt lat="${la}" lon="${lo}">${e == null ? '' : `<ele>${e}</ele>`}</trkpt>`).join('\n');
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="ride-planner" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${esc(name)}</name></metadata><trk><name>${esc(name)}</name><type>cycling</type><trkseg>\n${pts}\n</trkseg></trk></gpx>`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([xml], { type: 'application/gpx+xml' }));
-  a.download = name.replace('/', '-') + '.gpx';
+  a.download = name.replace(/[\/\\:*?"<>|]+/g, '-').trim() + '.gpx';
   document.body.appendChild(a); a.click(); a.remove();
 }
 
