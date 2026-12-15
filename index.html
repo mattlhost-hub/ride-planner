@@ -714,7 +714,9 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .found.bad { color:var(--err); }
   .found.guess { color:var(--road); }
   /* iOS-style pickers */
-  .picker { position:relative; display:grid; grid-template-columns:auto 14px auto 40px auto auto 0; justify-content:center; align-items:center;
+  .kmin { display:flex; align-items:center; gap:8px; color:var(--muted); }
+  .kmin input { width:96px; text-align:right; color:var(--accent); font-variant-numeric:tabular-nums; }
+  .picker { position:relative; display:grid; grid-template-columns:auto 14px auto; justify-content:center; align-items:center;
             height:216px; padding:0 8px; user-select:none; -webkit-user-select:none; }
   .picker .band { position:absolute; left:10px; right:10px; top:90px; height:36px; border-radius:8px; background:var(--fill); pointer-events:none; }
   .wheel-box { position:relative; height:216px; width:64px; overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-width:none; overscroll-behavior:contain;
@@ -794,13 +796,14 @@ svg.leaflet-image-layer.leaflet-interactive path {
     </div>
     <div class="cap">When and how far</div>
     <div class="group">
-      <div class="cell datecell"><span>Date</span><input id="date" type="date" required aria-label="Date"></div>
-      <div class="cell picker" id="picker">
-        <div class="band"></div>
-        <div class="wheel-box" id="hh" tabindex="0" aria-label="Start hour"></div><span class="sym">:</span><div class="wheel-box" id="mm" tabindex="0" aria-label="Start minutes"></div>
-        <span></span>
-        <div class="wheel-box wide" id="km" tabindex="0" aria-label="Distance in km"></div><span class="unit">km</span><span></span>
-      </div>
+      <div class="cell datecell"><span>Ride date</span><input id="date" type="date" required aria-label="Ride date"></div>
+      <div class="cell"><span>Starting time</span>
+        <div class="picker" id="picker">
+          <div class="band"></div>
+          <div class="wheel-box" id="hh" tabindex="0" aria-label="Start hour"></div><span class="sym">:</span><div class="wheel-box" id="mm" tabindex="0" aria-label="Start minutes"></div>
+        </div></div>
+      <div class="cell datecell"><label for="dist">Ride distance</label>
+        <span class="kmin"><input id="dist" type="number" inputmode="numeric" min="10" max="300" step="1" required aria-label="Ride distance in km"><span>km</span></span></div>
     </div>
     <div class="warn" id="reach" hidden></div>
     <button class="go" id="go" type="submit">Plan my ride</button>
@@ -1155,7 +1158,7 @@ function status(msg, frac, err) {
 // Shortest loop that can reach the via point and come back (road detours ~30% over the straight line).
 const minLoop = (s, v) => Math.ceil(hav(s.p, v.p) * 2 * 1.3 / 5) * 5;
 function checkReach() {
-  const s = geoCache[$('start').value.trim()], vs = viaValues().map(q => geoCache[q]), km = +wheelVal('km'), el = $('reach');
+  const s = geoCache[$('start').value.trim()], vs = viaValues().map(q => geoCache[q]), km = +$('dist').value, el = $('reach');
   if (!s || !km || !vs.length || vs.some(v => !v)) { el.hidden = true; return; }
   // Rough minimum: straight lines start -> vias in loop order -> start, plus ~30% for roads.
   const ordered = vs.length > 1 ? orderVias(s.p, vs.map(v => v.p)) : [vs[0].p];
@@ -1247,19 +1250,23 @@ function drawMap(c) {
   map.fitBounds(line, { padding: [16, 16] });
 }
 function download(c) {
-  const name = `${Math.round(c.km)} km from ${ride.startQ}${ride.viaQ ? ' via ' + ride.viaQ : ''}`;
+  // "105km ride - 15/12": distance to the nearest km and the ride date. That's the route name inside the
+  // GPX (what Garmin, Strava and Komoot show). File names can't hold "/" (browsers also refuse look-alike
+  // slashes), so the file is "105km ride - 15-12.gpx".
+  const [, mo, d] = ride.time.slice(0, 10).split('-');
+  const name = `${Math.round(c.km)}km ride - ${d}/${mo}`;
   const pts = c.track.map(([la, lo, e]) => `<trkpt lat="${la}" lon="${lo}">${e == null ? '' : `<ele>${e}</ele>`}</trkpt>`).join('\n');
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="ride-planner" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${esc(name)}</name></metadata><trk><name>${esc(name)}</name><type>cycling</type><trkseg>\n${pts}\n</trkseg></trk></gpx>`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([xml], { type: 'application/gpx+xml' }));
-  a.download = name.replace(/[^\w]+/g, '-').toLowerCase() + '.gpx';
+  a.download = name.replace('/', '-') + '.gpx';
   document.body.appendChild(a); a.click(); a.remove();
 }
 
 async function plan(e) {
   e.preventDefault();
   const startQ = $('start').value.trim(), viaQs = viaValues(), time = `${$('date').value}T${wheelVal('hh')}:${wheelVal('mm')}`,
-        asked = +wheelVal('km');
+        asked = +$('dist').value;
   let target = asked;
   remember();
   $('go').disabled = true; $('out').innerHTML = '';
@@ -1400,7 +1407,7 @@ function addVia(value = '') {
 }
 const viaValues = () => [...document.querySelectorAll('#vias input')].map(i => i.value.trim()).filter(Boolean);
 function remember() {
-  try { localStorage.setItem('ride-planner', JSON.stringify({ startQ: $('start').value.trim(), vias: viaValues(), target: +wheelVal('km'),
+  try { localStorage.setItem('ride-planner', JSON.stringify({ startQ: $('start').value.trim(), vias: viaValues(), target: +$('dist').value,
                                                               hh: wheelVal('hh'), mm: wheelVal('mm') })); } catch {}
 }
 // Look the address up as soon as it's typed, so you see which place will be used before planning.
@@ -1429,7 +1436,8 @@ $('date').min = new Date().toLocaleDateString('en-CA');
 const two = n => String(n).padStart(2, '0');
 makeWheel('hh', Array.from({ length: 24 }, (_, i) => two(i)), saved.hh || '09', remember);
 makeWheel('mm', ['00', '15', '30', '45'], saved.mm || '00', remember);
-makeWheel('km', Array.from({ length: 47 }, (_, i) => 20 + 5 * i), +(saved.target || 80), () => { checkReach(); remember(); });
+$('dist').value = saved.target || 80;
+$('dist').addEventListener('input', () => { checkReach(); remember(); });
 $('start').addEventListener('change', () => lookup($('start'), $('startFound')));
 $('home').onclick = () => { $('start').value = 'Waalstraat 30, Amsterdam'; lookup($('start'), $('startFound')); };
 // Look up the remembered start and via points right away, so the found addresses and any warning show on load.
