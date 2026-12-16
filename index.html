@@ -709,6 +709,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .add:active { opacity:.5; }
   .datecell { display:flex; align-items:center; justify-content:space-between; gap:12px; }
   .datecell input { width:auto; flex:none; color:var(--accent); background:var(--fill); }
+  .seg { display:grid; grid-template-columns:1fr 1fr; background:var(--fill); border-radius:9px; padding:2px; margin-bottom:12px; }
+  .seg button { border:0; background:none; font:500 14px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; color:var(--ink); padding:7px; border-radius:7px; cursor:pointer; }
+  .seg button.on { background:var(--card); box-shadow:0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); font-weight:600; }
+  .dirs { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:6px; }
+  .dirs button { border:0; background:var(--fill); color:var(--ink); border-radius:10px; padding:10px 0; font:500 14px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; cursor:pointer; min-height:44px; }
+  .dirs button.on { background:var(--accent); color:#fff; font-weight:600; }
   .found { display:block; font-size:13px; color:var(--muted); margin-top:6px; }
   .found.ok { color:var(--lane); }
   .found.bad { color:var(--err); }
@@ -804,9 +810,14 @@ svg.leaflet-image-layer.leaflet-interactive path {
           <button class="icon-btn" id="home" type="button" title="Home: Waalstraat 30, Amsterdam" aria-label="Use home address">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg></button></div>
         <span class="found" id="startFound"></span></div>
-      <div class="cell"><span class="lab">Via: towns (their centre) or addresses</span>
-        <div id="vias"></div>
-        <button class="add" id="addVia" type="button">Add a via point</button></div>
+      <div class="cell">
+        <div class="seg" role="tablist"><button type="button" id="modeVia" role="tab">Via points</button><button type="button" id="modeDir" role="tab">Direction</button></div>
+        <div id="viaBox"><span class="lab">Towns (their centre) or addresses to ride through</span>
+          <div id="vias"></div>
+          <button class="add" id="addVia" type="button">Add a via point</button></div>
+        <div id="dirBox" hidden><span class="lab">Head out this way, loop back home</span>
+          <div class="dirs"><button type="button" data-d="0">North</button><button type="button" data-d="90">East</button><button type="button" data-d="180">South</button><button type="button" data-d="270">West</button><button type="button" data-d="">Any</button></div></div>
+      </div>
     </div>
     <div class="cap">When and how far</div>
     <div class="group">
@@ -1023,6 +1034,7 @@ function analyse(props) {
   const m = props.messages || [], h = m[0] || [];
   const di = h.indexOf('Distance'), wi = h.indexOf('WayTags'), xi = h.indexOf('Longitude'), yi = h.indexOf('Latitude');
   const kinds = { lane: 0, road: 0, other: 0, gravel: 0 }, ferries = [];
+  let town = 0;
   let total = 0, along = 0;
   for (const row of m.slice(1)) {
     const d = +row[di] / 1000, t = tags(row[wi]);
@@ -1034,13 +1046,17 @@ function analyse(props) {
     }
     const sc = surface(t);
     kinds[sc === 'gravel' ? 'gravel' : sc === 'other' ? 'other' : isLane(t) ? 'lane' : 'road'] += d;
+    // Town streets: residential and service streets, pedestrian zones, and cobbled/paved streets.
+    if (['residential', 'living_street', 'pedestrian', 'service'].includes(t.highway) || ['sett', 'paving_stones', 'cobblestone', 'bricks'].includes(t.surface)) town += d;
     total += d;
   }
   for (const k in kinds) kinds[k] = Math.round(100 * kinds[k] / (total || 1));
-  return { kinds, ferries };
+  return { kinds, ferries, town: Math.round(100 * town / (total || 1)) };
 }
+// Bike lanes first, little gravel, right distance, no doubling back, far end near halfway, and away from
+// towns: town streets cost more when you gave no via point (then the countryside is the whole point).
 const score = c => c.kinds.lane - 3 * c.kinds.gravel - 2 * Math.abs(c.km - c.target) / c.target * 100
-  - 1.5 * c.overlap - 100 * Math.max(0, 0.85 - c.half);
+  - 1.5 * c.overlap - 100 * Math.max(0, 0.85 - c.half) - (c.free ? 1.2 : 0.5) * c.town;
 
 // ---------- candidate loops ----------
 function viaWaypoints(start, via, side, f, narrow, d) {
@@ -1094,7 +1110,7 @@ function multiJobs(start, vias, target, base) {
   }
   return list;
 }
-function jobs(start, via, target) {
+function jobs(start, via, target, dir = null) {
   if (via && hav(start, via) < target / 6) {
     // Via point close to home (e.g. Schiphol on a 130 km ride): ride out through it and loop on
     // beyond it in the same direction, so the far end is still around halfway.
@@ -1113,7 +1129,9 @@ function jobs(start, via, target) {
     }
     return list;
   }
-  return [0, 60, 120, 180, 240, 300].map(b => () => tune(r => {
+  // A direction picked (north = 0, east = 90...): loops centred on it and 30° either side.
+  const bearings = dir == null ? [0, 60, 120, 180, 240, 300] : [dir, dir - 30, dir + 30, dir - 15, dir + 15];
+  return bearings.map(b => () => tune(r => {
     const w = [-40, 0, 40].map((a, i) => offset(start, b + a, r * (i === 1 ? 1.3 : 1)));
     return [start, ...w, start];
   }, target, target / (2 * Math.PI) * 0.85, (r, km) => r * target / km));
@@ -1249,7 +1267,7 @@ function show() {
   const c = ride.cands[ride.i], w = ride.now, types = [['lane','Bike lane'],['road','Road'],['other','Cobble'],['gravel','Gravel']];
   const when = new Date(ride.time).toLocaleString('en-GB', { weekday:'long', day:'numeric', month:'long', hour:'2-digit', minute:'2-digit' });
   $('out').innerHTML = `<div class="card">
-    <div class="head"><h2>${Math.round(ride.asked)} km from ${esc(ride.startQ)}${ride.viaQ ? ' via ' + esc(ride.viaQ) : ''}</h2><p>${esc(when)}</p></div>
+    <div class="head"><h2>${Math.round(ride.asked)} km from ${esc(ride.startQ)}${ride.viaQ ? ' via ' + esc(ride.viaQ) : ride.dirName ? ', heading ' + ride.dirName : ''}</h2><p>${esc(when)}</p></div>
     <div class="map" id="map"></div>
     <div class="info">
       ${ride.warn ? `<div class="warn">⚠️ ${esc(ride.warn)}</div>` : ''}
@@ -1270,7 +1288,7 @@ function show() {
       <div class="kit">${esc(ride.kit.join(', '))}</div>` : `<div class="sec">Weather</div><div class="kit">The forecast service didn't answer, so there's no weather or kit advice this time. Try again in a while.</div>`}
       ${c.ferries.length ? `<div class="sec">Ferries</div><div class="ferries">${c.ferries.map(f => ferryRow(f)).join('')}</div>
         <p class="fnote">Opening times come from OpenStreetMap and can be out of date. Many small ferries (ponts) in Noord-Holland only run in summer or in daytime: check before you ride.</p>` : ''}
-      <div class="row"><span>${clockwise(c.track) ? '↻ Clockwise' : '↺ Anticlockwise'} · ${Math.round(c.overlap)}% ridden twice</span>
+      <div class="row"><span>${clockwise(c.track) ? '↻ Clockwise' : '↺ Anticlockwise'} · ${Math.round(c.overlap)}% ridden twice · ${c.town}% town streets</span>
         <button class="btn" id="rev" type="button">⇄ Reverse loop</button></div>
       <div class="row">
         <button class="btn" id="next" type="button" ${ride.cands.length < 2 ? 'hidden' : ''}>Next option</button>
@@ -1378,16 +1396,16 @@ async function plan(e) {
     let weather = null;
     try { weather = await forecast(s.p, time, target / 25); }
     catch (err) { if (err.message === OFFLINE_MSG) throw err; console.warn('forecast failed:', err.message); }
-    const list = vs.length > 1 ? multiJobs(s.p, ordered.map(x => x.p), target, base) : jobs(s.p, v && v.p, target), cands = [];
+    const list = vs.length > 1 ? multiJobs(s.p, ordered.map(x => x.p), target, base) : jobs(s.p, v && v.p, target, vs.length ? null : dirVal()), cands = [];
     for (let i = 0; i < list.length; i++) {
       status(`Trying loop shape ${i + 1} of ${list.length}… (the free routing server is slow; this takes a few minutes)`, 0.08 + 0.85 * i / list.length);
       try {
         const r = await list[i]();
         const a = analyse(r.props);
         cands.push({ track: r.track, km: r.km, target, ascent: Math.round(+r.props['filtered ascend'] || 0), ...a,
-                     overlap: overlapPct(r.track), half: halfwayRatio(r.track, s.p) });
+                     overlap: overlapPct(r.track), half: halfwayRatio(r.track, s.p), free: !vs.length });
         // Saves time: once two loops already tick every box, skip the remaining shapes.
-        const good = c => c.kinds.lane >= 55 && c.kinds.gravel <= 3 && c.overlap < 12 && c.half >= 0.8 && Math.abs(c.km - c.target) / c.target < 0.06;
+        const good = c => c.town <= (c.free ? 25 : 40) && c.kinds.lane >= 55 && c.kinds.gravel <= 3 && c.overlap < 12 && c.half >= 0.8 && Math.abs(c.km - c.target) / c.target < 0.06;
         if (i >= 2 && cands.filter(good).length >= 2) break;
       } catch (err) {
         console.warn('shape skipped:', err.message);
@@ -1409,7 +1427,7 @@ async function plan(e) {
     const t0 = new Date(time).getTime();
     const now = weather && weather.reduce((b, w) => Math.abs(new Date(w.time) - t0) < Math.abs(new Date(b.time) - t0) ? w : b);
     for (const c of top) c.missed = vs.map(x => ({ name: x.short, km: Math.min(...c.track.map(p => hav(p, x.p))) })).filter(m => m.km > 0.5);
-    ride = { cands: top, i: 0, start: s.p, startQ, viaQ: vs.map(x => x.short.replace(/ \(centre\)$/, '')).join(', '), target, asked, warn, time, now, kit: weather ? clothing(weather) : null };
+    ride = { dirName: { 0: 'north', 90: 'east', 180: 'south', 270: 'west' }[dirVal()] || '', cands: top, i: 0, start: s.p, startQ, viaQ: vs.map(x => x.short.replace(/ \(centre\)$/, '')).join(', '), target, asked, warn, time, now, kit: weather ? clothing(weather) : null };
     status('');
     openRide();
   } catch (err) {
@@ -1493,9 +1511,22 @@ function addVia(value = '') {
   $('vias').appendChild(row);
   return inp;
 }
-const viaValues = () => [...document.querySelectorAll('#vias input')].map(i => i.value.trim()).filter(Boolean);
+let mode = 'via', dir = '';
+const viaValues = () => mode === 'dir' ? [] : [...document.querySelectorAll('#vias input')].map(i => i.value.trim()).filter(Boolean);
+const dirVal = () => (mode === 'dir' && dir !== '') ? +dir : null;
+function setMode(m) {
+  mode = m;
+  $('modeVia').classList.toggle('on', m === 'via'); $('modeDir').classList.toggle('on', m === 'dir');
+  $('viaBox').hidden = m !== 'via'; $('dirBox').hidden = m !== 'dir';
+  checkReach(); remember();
+}
+function setDir(d) {
+  dir = d;
+  for (const b of document.querySelectorAll('.dirs button')) b.classList.toggle('on', b.dataset.d === d);
+  remember();
+}
 function remember() {
-  try { localStorage.setItem('ride-planner', JSON.stringify({ startQ: $('start').value.trim(), vias: viaValues(), target: +$('dist').value,
+  try { localStorage.setItem('ride-planner', JSON.stringify({ startQ: $('start').value.trim(), vias: [...document.querySelectorAll('#vias input')].map(i => i.value.trim()).filter(Boolean), mode, dir, target: +$('dist').value,
                                                               hh: wheelVal('hh'), mm: wheelVal('mm') })); } catch {}
 }
 // Look the address up as soon as it's typed, so you see which place will be used before planning.
@@ -1518,6 +1549,11 @@ $('start').value = saved.startQ || 'Amsterdam Centraal';
 for (const v of saved.vias || (saved.viaQ != null ? [saved.viaQ] : ['Edam'])) if (v) addVia(v);
 if (!viaValues().length) addVia();
 $('addVia').onclick = () => addVia().focus();
+$('modeVia').onclick = () => setMode('via');
+$('modeDir').onclick = () => setMode('dir');
+for (const b of document.querySelectorAll('.dirs button')) b.onclick = () => setDir(b.dataset.d);
+setDir(saved.dir ?? '');
+setMode(saved.mode || 'via');
 const sat = nextSaturday9();
 $('date').value = sat.slice(0, 10);
 $('date').min = new Date().toLocaleDateString('en-CA');
