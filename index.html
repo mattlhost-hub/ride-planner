@@ -774,7 +774,15 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .btn { border:0; background:var(--fill); color:var(--accent); border-radius:12px; padding:10px 16px; font:500 15px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; cursor:pointer; min-height:44px; }
   .btn:active { opacity:.6; }
   .btn.main { background:var(--accent); color:#fff; font-weight:600; }
-  .ferries { font-size:15px; display:grid; gap:4px; }
+  .ferries { display:grid; gap:10px; }
+  .ferry { display:flex; gap:10px; align-items:flex-start; font-size:15px; }
+  .ferry small { display:block; color:var(--muted); font-size:13px; margin-top:2px; }
+  .ficon { flex:none; width:30px; height:30px; border-radius:8px; background:var(--fill); color:var(--accent); display:grid; place-items:center; }
+  .ficon svg { width:18px; height:18px; }
+  .fnote { font-size:13px; color:var(--muted); margin:10px 0 0; }
+  .fmark { width:24px; height:24px; border-radius:50%; background:#fff; border:2px solid var(--accent); color:var(--accent); display:grid; place-items:center; box-shadow:0 1px 3px rgba(0,0,0,.3); }
+  .fmark svg { width:15px; height:15px; }
+  #edit { width:100%; margin-top:16px; }
   dialog { border:0; border-radius:14px; padding:20px 16px 12px; width:min(320px, 90vw); background:var(--card); color:var(--ink);
            box-shadow:0 20px 60px rgba(0,0,0,.3); text-align:center; }
   dialog::backdrop { background:rgba(0,0,0,.35); }
@@ -785,8 +793,9 @@ svg.leaflet-image-layer.leaflet-interactive path {
 </style>
 </head>
 <body>
-<header><h1>Ride planner</h1></header>
+<header><h1 id="title">Ride planner</h1></header>
 <main>
+ <section id="inputView">
   <form id="f">
     <div class="cap">Route</div>
     <div class="group">
@@ -827,7 +836,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
     </form>
   </dialog>
   <div id="status" aria-live="polite"></div>
+ </section>
+ <section id="rideView" hidden>
   <div id="out"></div>
+  <button class="go" id="edit" type="button">Edit inputs</button>
+ </section>
   <p class="note">Routes: BRouter (OpenStreetMap data). Places: Nominatim. Weather: Open-Meteo. Map: Leaflet + OpenStreetMap. All free, called straight from this page.</p>
 </main>
 <script>
@@ -1136,7 +1149,29 @@ function compass(from) {
       <path d="M0,-15 L-6,-6 L6,-6 Z" fill="#1d4ed8"/></g></svg>`;
 }
 
-// ---------- ferry names ----------
+// ---------- ferries ----------
+const FERRY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M4 14h16l-2.5 4h-11z"/><path d="M8 14v-4h8v4M12 10V6"/><path d="M3 21c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1"/></svg>`;
+// Opening hours of the ferries from OpenStreetMap (opening_hours / interval / seasonal tags), one Overpass
+// query for all of them. Leaves f.hours undefined when the lookup fails, and null when none are listed.
+async function ferryHours(ferries) {
+  if (!ferries.length) return;
+  const q = '[out:json][timeout:20];(' + ferries.map(f => `way(around:200,${f.lat},${f.lon})["route"="ferry"];`).join('') + ');out tags center;';
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 20000);
+    const r = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q), { signal: ctl.signal });
+    if (!r.ok) return;
+    const ways = (await r.json()).elements || [];
+    for (const f of ferries) {
+      const w = ways.filter(x => x.center).sort((a, b) => hav([a.center.lat, a.center.lon], [f.lat, f.lon]) - hav([b.center.lat, b.center.lon], [f.lat, f.lon]))[0];
+      const t = (w && w.tags) || {};
+      if (t.name) f.name = t.name;
+      f.hours = t.opening_hours || null;
+      f.interval = t.interval || null;
+      f.seasonal = t.seasonal || null;
+    }
+  } catch {}
+}
 async function nameFerries(ferries) {
   for (const f of ferries) {
     try {
@@ -1147,6 +1182,19 @@ async function nameFerries(ferries) {
     await sleep(1100);
   }
 }
+
+// ---------- views: inputs and ride are separate pages (#ride in the address, so Back works) ----------
+function openRide() {
+  $('inputView').hidden = true; $('rideView').hidden = false; $('title').textContent = 'Your ride';
+  if (location.hash !== '#ride') history.pushState(null, '', '#ride');
+  window.scrollTo(0, 0);
+  show();
+}
+function openInputs() {
+  $('rideView').hidden = true; $('inputView').hidden = false; $('title').textContent = 'Ride planner';
+  window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', () => { if (location.hash === '#ride' && ride) openRide(); else openInputs(); });
 
 // ---------- page ----------
 let ride = null, map = null;
@@ -1186,6 +1234,15 @@ function checkReach() {
     el.hidden = false;
   } else el.hidden = true;
 }
+// One ferry line: where, when you get there (at 25 km/h) and its listed hours.
+function ferryRow(f) {
+  const at = new Date(new Date(ride.time).getTime() + f.km / 25 * 3600e3).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const hours = f.hours === undefined ? 'opening times unavailable right now'
+    : f.hours ? `open ${f.hours}` : 'opening times not listed';
+  const extra = [f.interval && `every ${f.interval}`, f.seasonal && f.seasonal !== 'no' && `seasonal: ${f.seasonal}`].filter(Boolean).join(', ');
+  return `<div class="ferry"><span class="ficon">${FERRY}</span><div><b>km ${f.km} · ${esc(f.name || 'Ferry')}</b>
+    <small>You reach it around ${at} · ${esc(hours)}${extra ? ' · ' + esc(extra) : ''}</small></div></div>`;
+}
 function hm(km, v) { const m = Math.round(km / v * 60); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; }
 
 function show() {
@@ -1211,7 +1268,8 @@ function show() {
       </div>
       <div class="sec">What to wear</div>
       <div class="kit">${esc(ride.kit.join(', '))}</div>` : `<div class="sec">Weather</div><div class="kit">The forecast service didn't answer, so there's no weather or kit advice this time. Try again in a while.</div>`}
-      ${c.ferries.length ? `<div class="sec">Ferries</div><div class="ferries">${c.ferries.map(f => `<div>⛴️ km ${f.km}: ${esc(f.name || 'Ferry')}</div>`).join('')}</div>` : ''}
+      ${c.ferries.length ? `<div class="sec">Ferries</div><div class="ferries">${c.ferries.map(f => ferryRow(f)).join('')}</div>
+        <p class="fnote">Opening times come from OpenStreetMap and can be out of date. Many small ferries (ponts) in Noord-Holland only run in summer or in daytime: check before you ride.</p>` : ''}
       <div class="row"><span>${clockwise(c.track) ? '↻ Clockwise' : '↺ Anticlockwise'} · ${Math.round(c.overlap)}% ridden twice</span>
         <button class="btn" id="rev" type="button">⇄ Reverse loop</button></div>
       <div class="row">
@@ -1258,7 +1316,7 @@ function drawMap(c) {
       html: `<svg width="22" height="22" viewBox="-11 -11 22 22" style="transform:rotate(${ang}deg)"><circle r="10" fill="#1d4ed8" stroke="#fff" stroke-width="2"/><path d="M0,-5 L5,3 L0,0.5 L-5,3 Z" fill="#fff"/></svg>` }) }).addTo(map);
   }
   for (const f of c.ferries)
-    L.marker([f.lat, f.lon], { icon: L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11], html: '<div style="font-size:20px;line-height:1">⛴️</div>' }) })
+    L.marker([f.lat, f.lon], { icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html: `<div class="fmark">${FERRY}</div>` }) })
       .addTo(map).bindTooltip(`km ${f.km}: ${esc(f.name || 'Ferry')}`);
   L.circleMarker(ride.start, { radius: 7, color: '#000', fillColor: '#fff', fillOpacity: 1 }).addTo(map).bindTooltip('Start / finish');
   map.fitBounds(line, { padding: [16, 16] });
@@ -1328,6 +1386,9 @@ async function plan(e) {
         const a = analyse(r.props);
         cands.push({ track: r.track, km: r.km, target, ascent: Math.round(+r.props['filtered ascend'] || 0), ...a,
                      overlap: overlapPct(r.track), half: halfwayRatio(r.track, s.p) });
+        // Saves time: once two loops already tick every box, skip the remaining shapes.
+        const good = c => c.kinds.lane >= 55 && c.kinds.gravel <= 3 && c.overlap < 12 && c.half >= 0.8 && Math.abs(c.km - c.target) / c.target < 0.06;
+        if (i >= 2 && cands.filter(good).length >= 2) break;
       } catch (err) {
         console.warn('shape skipped:', err.message);
         if (err.message === BUSY_MSG || err.message === OFFLINE_MSG) {
@@ -1343,12 +1404,14 @@ async function plan(e) {
     for (const c of cands) if (top.length < 3 && !top.some(t => Math.abs(t.km - c.km) < 0.3 && Math.abs(t.overlap - c.overlap) < 1)) top.push(c);
     status('Naming ferry crossings…', 0.95);
     for (const c of top) await nameFerries(c.ferries);
+    status('Looking up ferry opening times…', 0.97);
+    await ferryHours(top.flatMap(c => c.ferries));
     const t0 = new Date(time).getTime();
     const now = weather && weather.reduce((b, w) => Math.abs(new Date(w.time) - t0) < Math.abs(new Date(b.time) - t0) ? w : b);
     for (const c of top) c.missed = vs.map(x => ({ name: x.short, km: Math.min(...c.track.map(p => hav(p, x.p))) })).filter(m => m.km > 0.5);
     ride = { cands: top, i: 0, start: s.p, startQ, viaQ: vs.map(x => x.short.replace(/ \(centre\)$/, '')).join(', '), target, asked, warn, time, now, kit: weather ? clothing(weather) : null };
     status('');
-    show();
+    openRide();
   } catch (err) {
     status(err.message, null, true);
   } finally { $('go').disabled = false; }
@@ -1471,6 +1534,8 @@ setTimeout(async () => {
   for (const row of document.querySelectorAll('#vias .via')) { await sleep(1100); await lookup(row.querySelector('input'), row.querySelector('.found')); }
 }, 0);
 $('f').addEventListener('submit', plan);
+$('edit').onclick = () => { if (location.hash === '#ride') history.back(); else openInputs(); };
+if (location.hash === '#ride') history.replaceState(null, '', location.pathname);
 try { $('cartokey').value = localStorage.getItem('carto-key') || ''; } catch {}
 $('cartokey').onchange = () => { try { localStorage.setItem('carto-key', $('cartokey').value.trim()); } catch {} if (ride) show(); };
 if (typeof L === 'undefined') status('The map library did not load.', null, true);
