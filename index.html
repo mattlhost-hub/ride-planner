@@ -719,7 +719,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
   #vias:not(.multi) .via { grid-template-columns:minmax(0,1fr); }
   #vias:not(.multi) .x { display:none; }
   .add { display:inline-flex; align-items:center; gap:8px; }
-  .add .plus { width:22px; height:22px; border-radius:50%; background:var(--lane); color:#fff; display:grid; place-items:center; font-size:18px; font-weight:600; line-height:1; }
+  .add .plus { width:22px; height:22px; flex:none; color:var(--lane); }
+  #f details, .note { display:none; }  /* no settings or credits under the form: the map keeps its own credit line */
   .add { border:0; background:none; color:var(--accent); font:inherit; padding:2px 0; cursor:pointer; }
   .add:active { opacity:.5; }
   .datecell { display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -870,7 +871,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <div class="seg" role="tablist"><button type="button" id="modeVia" role="tab">Via points</button><button type="button" id="modeDir" role="tab">Direction</button></div>
         <div id="viaBox"><span class="lab">Towns (their centre) or addresses to ride through</span>
           <div id="vias"></div>
-          <button class="add" id="addVia" type="button"><span class="plus" aria-hidden="true">+</span>Add a via point</button></div>
+          <button class="add" id="addVia" type="button"><svg class="plus" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11" fill="currentColor"/><path d="M11 6.5v9M6.5 11h9" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>Add a via point</button></div>
         <div id="dirBox" hidden><span class="lab">Head out this way, loop back home</span>
           <div class="dirs"><button type="button" data-d="0">North</button><button type="button" data-d="90">East</button><button type="button" data-d="180">South</button><button type="button" data-d="270">West</button><button type="button" data-d="">Any</button></div></div>
       </div>
@@ -1398,7 +1399,7 @@ function drawMap(c) {
     : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
   let tileErrors = 0;
-  base.on('tileerror', () => { if (++tileErrors === 4) status('The map background did not load. Add a free CARTO map key under "Map background" above.', null, true); });
+  base.on('tileerror', () => { if (++tileErrors === 4) status('The map background did not load. Try again in a minute.', null, true); });
   base.addTo(map);
   const line = c.track.map(p => [p[0], p[1]]);
   L.polyline(line, { color: '#fff', weight: 9 }).addTo(map);
