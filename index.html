@@ -836,6 +836,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .face { position:absolute; inset:0; border-radius:20px; overflow:hidden; backface-visibility:hidden; -webkit-backface-visibility:hidden;
           background:var(--card); box-shadow:0 2px 4px rgba(6,78,40,.08), 0 18px 40px -18px rgba(6,78,40,.45); }
   .face.back { transform:rotateY(180deg); overflow-y:auto; cursor:pointer; }
+  /* iPhone Safari ignores backface-visibility for the map's own 3D layers, so the map showed mirrored.
+     Swap which face is visible exactly halfway through the turn (when the card is edge-on). */
+  .face.front { visibility:visible; transition:visibility 0s .1s; }
+  .face.back { visibility:hidden; transition:visibility 0s .1s; }
+  .flip.flipped .face.front { visibility:hidden; }
+  .flip.flipped .face.back { visibility:visible; }
   .face.front .map { position:absolute; inset:0; height:auto; }
   .chip { position:absolute; z-index:500; left:12px; bottom:12px; background:var(--grad); color:#fff; border-radius:999px; padding:7px 13px;
           font:600 14px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; box-shadow:0 4px 14px rgba(0,0,0,.25); pointer-events:none; }
