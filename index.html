@@ -742,19 +742,20 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .kmin { display:flex; align-items:center; gap:8px; color:var(--muted); }
   .kmin input { width:96px; text-align:right; color:var(--accent); font-variant-numeric:tabular-nums; }
   .picker { position:relative; display:grid; grid-template-columns:auto 14px auto; justify-content:center; align-items:center;
-            height:216px; padding:0 8px; user-select:none; -webkit-user-select:none; }
-  .picker .band { position:absolute; left:10px; right:10px; top:90px; height:36px; border-radius:8px; background:var(--tint); pointer-events:none; }
-  .wheel-box { position:relative; height:216px; width:64px; overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-width:none; overscroll-behavior:contain;
+            height:120px; padding:0 4px; user-select:none; -webkit-user-select:none; }
+  .picker .band { position:absolute; left:0; right:0; top:45px; height:30px; border-radius:8px; background:var(--tint); pointer-events:none; }
+  .wheel-box { position:relative; height:120px; width:44px; overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-width:none; overscroll-behavior:contain;
                perspective:600px; -webkit-mask-image:linear-gradient(transparent, rgba(0,0,0,.5) 18%, #000 42%, #000 58%, rgba(0,0,0,.5) 82%, transparent);
                mask-image:linear-gradient(transparent, rgba(0,0,0,.5) 18%, #000 42%, #000 58%, rgba(0,0,0,.5) 82%, transparent); cursor:grab; touch-action:pan-y; }
   .wheel-box.dragging { cursor:grabbing; scroll-snap-type:none; }
   .wheel-box::-webkit-scrollbar { display:none; }
-  .wheel-box div { height:36px; line-height:36px; scroll-snap-align:center; text-align:center; font-size:22px; font-variant-numeric:tabular-nums;
+  .wheel-box div { height:30px; line-height:30px; scroll-snap-align:center; text-align:center; font-size:19px; font-variant-numeric:tabular-nums;
                    color:var(--ink); transform-origin:center center; will-change:transform, opacity; }
-  .wheel-box .pad { height:90px; scroll-snap-align:none; }
+  .wheel-box .pad { height:45px; scroll-snap-align:none; }
   .wheel-box.wide { width:76px; }
-  .picker .sym { position:relative; font-size:22px; font-weight:600; text-align:center; }
+  .picker .sym { position:relative; font-size:19px; font-weight:600; text-align:center; }
   .picker .unit { position:relative; font-size:17px; font-weight:600; padding-left:4px; }
+  .timecell { padding-top:4px; padding-bottom:4px; }
   .picker .t { position:relative; font-size:13px; color:var(--muted); text-transform:uppercase; padding-right:8px; writing-mode:vertical-rl; transform:rotate(180deg); text-align:center; }
   .warn { background:var(--warnbg); color:var(--warnink); border-radius:12px; padding:11px 14px; font-size:15px; margin:12px 0 0; }
   .go { margin-top:22px; background:var(--grad); color:#fff; border:0; border-radius:14px; padding:15px; font:600 17px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; cursor:pointer; min-height:50px; }
@@ -872,7 +873,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <div class="cap">When and how far</div>
     <div class="group">
       <div class="cell datecell"><span>Ride date</span><input id="date" type="date" required aria-label="Ride date"></div>
-      <div class="cell"><span>Starting time</span>
+      <div class="cell datecell timecell"><span>Starting time</span>
         <div class="picker" id="picker">
           <div class="band"></div>
           <div class="wheel-box" id="hh" tabindex="0" aria-label="Start hour"></div><span class="sym">:</span><div class="wheel-box" id="mm" tabindex="0" aria-label="Start minutes"></div>
@@ -1520,7 +1521,7 @@ function nextSaturday9() {
 // iOS-style picker: native scrolling with snap (momentum on touch and trackpads), a curved 3D look
 // redrawn every frame, a tick on each new value, mouse drag with inertia, and arrow keys.
 function makeWheel(id, values, initial, onChange) {
-  const box = $(id), H = 36, PAD = 90;
+  const box = $(id), H = 30, PAD = 45;
   box.innerHTML = '<div class="pad"></div>' + values.map(v => `<div data-v="${v}">${v}</div>`).join('') + '<div class="pad"></div>';
   const items = [...box.querySelectorAll('[data-v]')];
   box.dataset.v = initial;
