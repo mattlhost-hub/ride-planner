@@ -760,6 +760,20 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .go { margin-top:22px; background:var(--grad); color:#fff; border:0; border-radius:14px; padding:15px; font:600 17px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; cursor:pointer; min-height:50px; }
   .go:active { opacity:.7; }
   .go:disabled { opacity:.4; cursor:default; }
+  /* "Plan my ride" turns into the progress bar: the blue drains to a grey track, then fills back up with a bike riding its edge */
+  .go { position:relative; overflow:hidden; display:block; width:100%; transition:background-color .45s ease, transform .15s; }
+  .go .golab { position:relative; display:block; text-align:center; font-variant-numeric:tabular-nums; transition:color .45s; }
+  .go .gofill { position:absolute; left:0; top:0; bottom:0; width:0; background:var(--accent); overflow:hidden; border-radius:inherit; transition:width .6s ease; }
+  .go .gofill .golab { position:absolute; left:0; top:0; bottom:0; width:var(--gow, 100vw); display:grid; place-items:center; color:#fff; }
+  .go .bike { position:absolute; top:50%; width:26px; height:18px; margin-top:-10px; color:#fff; transform:translateX(-100%); opacity:0; transition:left .6s ease, opacity .3s; }
+  .go.busy, .go.busy:disabled { opacity:1; cursor:progress; background:var(--fill); }
+  .go.busy .golab { text-align:right; padding-right:4px; }
+  .go.busy .gofill .golab { display:block; padding:15px 19px 15px 0; }
+  .go.busy > .golab { color:var(--accent); }
+  .go.busy .bike.done { opacity:0; }
+  .go.busy .bike { opacity:1; animation:pedal .5s ease-in-out infinite alternate; }
+  @keyframes pedal { to { margin-top:-11.5px; } }
+  #status .msg { margin:0 4px; font-size:15px; color:var(--muted); text-align:center; }
   details { margin:16px 16px 0; }
   details summary { font-size:15px; color:var(--muted); cursor:pointer; }
   details label { display:grid; gap:6px; margin-top:8px; font-size:13px; color:var(--muted); }
@@ -867,7 +881,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <span class="kmin"><input id="dist" type="number" inputmode="numeric" min="10" max="300" step="1" required aria-label="Ride distance in km"><span>km</span></span></div>
     </div>
     <div class="warn" id="reach" hidden></div>
-    <button class="go" id="go" type="submit">Plan my ride</button>
+    <button class="go" id="go" type="submit"><span class="golab">Plan my ride</span><span class="gofill"><span class="golab"></span></span></button>
     <details><summary>Map background</summary>
       <label>CARTO map key (optional, free from <a href="https://carto.com/basemaps/apikey/">carto.com/basemaps/apikey</a>)
         <input id="cartokey" placeholder="Leave empty for OpenStreetMap" autocomplete="off"></label>
@@ -1264,20 +1278,30 @@ let ride = null, map = null;
 const BIKE = `<svg class="bike" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <circle cx="5" cy="13" r="4"/><circle cx="21" cy="13" r="4"/><path d="M5 13 10 5h8l3 8M10 5l3 8h-8M13 13l5-8M8 3h4M17 3h3"/></svg>`;
 function status(msg, frac, err) {
-  const el = $('status');
+  const el = $('status'), go = $('go');
   if (frac != null && !err) {
-    if (!el.querySelector('.loadbar')) {
-      el.className = '';
-      el.innerHTML = `<div class="loading"><p></p><div class="loadbar"><div class="track"></div><div class="fill"></div>${BIKE}</div></div>`;
+    if (!go.classList.contains('busy')) {
+      if (!go.querySelector('.bike')) go.insertAdjacentHTML('beforeend', BIKE);
+      go.style.setProperty('--gow', go.offsetWidth + 'px');
+      go.classList.add('busy');
     }
     const pct = Math.round(Math.min(1, Math.max(0, frac)) * 100);
-    el.querySelector('p').textContent = msg;
-    el.querySelector('.fill').style.width = pct + '%';
-    el.querySelector('.bike').style.left = `max(13px, min(calc(100% - 13px), ${pct}%))`;
+    go.querySelectorAll('.golab').forEach(l => l.textContent = `Planning… ${pct}%`);
+    go.querySelector('.gofill').style.width = pct + '%';
+    go.querySelector('.bike').style.left = `max(30px, ${pct}%)`;
+    go.querySelector('.bike').classList.toggle('done', pct > 70);  // the white label shows through the fill from here
+    el.className = ''; el.innerHTML = `<p class="msg"></p>`; el.querySelector('p').textContent = msg;
     return;
   }
+  resetGo();
   el.className = err ? 'err' : '';
   el.textContent = msg;
+}
+function resetGo() {
+  const go = $('go');
+  go.classList.remove('busy');
+  go.querySelectorAll('.golab').forEach(l => l.textContent = 'Plan my ride');
+  go.querySelector('.gofill').style.width = '0';
 }
 // Shortest loop that can reach the via point and come back (road detours ~30% over the straight line).
 const minLoop = (s, v) => Math.ceil(hav(s.p, v.p) * 2 * 1.3 / 5) * 5;
@@ -1483,7 +1507,7 @@ async function plan(e) {
     openRide();
   } catch (err) {
     status(err.message, null, true);
-  } finally { $('go').disabled = false; }
+  } finally { $('go').disabled = false; resetGo(); }
 }
 
 // ---------- start ----------
