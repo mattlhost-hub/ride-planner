@@ -767,10 +767,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .go { margin-top:22px; background:var(--grad); color:#fff; border:0; border-radius:14px; padding:15px; font:600 17px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; cursor:pointer; min-height:50px; }
   .go:active { opacity:.7; }
   .go:disabled { opacity:.4; cursor:default; }
-  /* "Plan my ride" turns into the progress bar: the blue drains to a grey track, then fills back up with a bike riding its edge */
+  /* "Plan my ride" turns into the progress bar: the blue drains to a grey track, then fills at a steady pace */
   .go { position:relative; overflow:hidden; display:block; width:100%; transition:background-color .45s ease, transform .15s; }
   .go .golab { position:relative; display:block; text-align:center; font-variant-numeric:tabular-nums; transition:color .45s; }
-  .go .gofill { position:absolute; left:0; top:0; bottom:0; width:0; background:var(--accent); overflow:hidden; border-radius:inherit; transition:width .6s ease; }
+  .go .gofill { position:absolute; left:0; top:0; bottom:0; width:0; background:var(--accent); overflow:hidden; border-radius:inherit; transition:width .1s linear; }
   .go .gofill .golab { position:absolute; left:0; top:0; bottom:0; width:var(--gow, 100vw); display:grid; place-items:center; color:#fff; }
   .go .bike { position:absolute; top:50%; width:26px; height:18px; margin-top:-10px; color:#fff; transform:translateX(-100%); opacity:0; transition:left .6s ease, opacity .3s; }
   .go.busy, .go.busy:disabled { opacity:1; cursor:progress; background:var(--fill); }
@@ -1284,19 +1284,27 @@ let ride = null, map = null;
 // Small line-drawn bike that rides along the progress bar, at its position.
 const BIKE = `<svg class="bike" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <circle cx="5" cy="13" r="4"/><circle cx="21" cy="13" r="4"/><path d="M5 13 10 5h8l3 8M10 5l3 8h-8M13 13l5-8M8 3h4M17 3h3"/></svg>`;
+// The bar moves at a steady pace (0 to 90% over about 3 minutes, then slower, a typical plan), whatever the real
+// progress is, so it always looks like it's moving; it fills to 100% when the ride is ready.
+const PLAN_SECS = 180;
+let goTimer = 0;
+function setGo(pct) {
+  const go = $('go');
+  go.querySelectorAll('.golab').forEach(l => l.textContent = `Planning… ${Math.floor(pct)}%`);
+  go.querySelector('.gofill').style.width = pct + '%';
+}
 function status(msg, frac, err) {
   const el = $('status'), go = $('go');
   if (frac != null && !err) {
     if (!go.classList.contains('busy')) {
-      if (!go.querySelector('.bike')) go.insertAdjacentHTML('beforeend', BIKE);
       go.style.setProperty('--gow', go.offsetWidth + 'px');
       go.classList.add('busy');
+      const t0 = Date.now();
+      setGo(0);
+      // steady to 90% at PLAN_SECS, then keeps creeping towards 99% so it never looks stuck
+      goTimer = setInterval(() => { const t = (Date.now() - t0) / 1000;
+        setGo(t < PLAN_SECS ? t / PLAN_SECS * 90 : 90 + 9 * (1 - Math.exp(-(t - PLAN_SECS) / 60))); }, 100);
     }
-    const pct = Math.round(Math.min(1, Math.max(0, frac)) * 100);
-    go.querySelectorAll('.golab').forEach(l => l.textContent = `Planning… ${pct}%`);
-    go.querySelector('.gofill').style.width = pct + '%';
-    go.querySelector('.bike').style.left = `max(30px, ${pct}%)`;
-    go.querySelector('.bike').classList.toggle('done', pct > 70);  // the white label shows through the fill from here
     el.className = ''; el.innerHTML = `<p class="msg"></p>`; el.querySelector('p').textContent = msg;
     return;
   }
@@ -1304,8 +1312,16 @@ function status(msg, frac, err) {
   el.className = err ? 'err' : '';
   el.textContent = msg;
 }
+async function finishGo() {
+  clearInterval(goTimer);
+  $('go').querySelector('.gofill').style.transition = 'width .35s ease-out';
+  setGo(100);
+  await sleep(450);
+}
 function resetGo() {
   const go = $('go');
+  clearInterval(goTimer);
+  go.querySelector('.gofill').style.transition = '';
   go.classList.remove('busy');
   go.querySelectorAll('.golab').forEach(l => l.textContent = 'Plan my ride');
   go.querySelector('.gofill').style.width = '0';
@@ -1510,6 +1526,7 @@ async function plan(e) {
     const now = weather && weather.reduce((b, w) => Math.abs(new Date(w.time) - t0) < Math.abs(new Date(b.time) - t0) ? w : b);
     for (const c of top) c.missed = vs.map(x => ({ name: x.short, km: Math.min(...c.track.map(p => hav(p, x.p))) })).filter(m => m.km > 0.5);
     ride = { dirName: { 0: 'north', 90: 'east', 180: 'south', 270: 'west' }[dirVal()] || '', cands: top, i: 0, start: s.p, startQ, viaQ: vs.map(x => x.short.replace(/ \(centre\)$/, '')).join(', '), target, asked, warn, time, now, kit: weather ? clothing(weather) : null };
+    await finishGo();
     status('');
     openRide();
   } catch (err) {
