@@ -719,9 +719,18 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .add:active { opacity:.5; }
   .datecell { display:flex; align-items:center; justify-content:space-between; gap:12px; }
   .datecell input { width:auto; flex:none; color:var(--accent); background:var(--fill); }
-  .seg { display:grid; grid-template-columns:1fr 1fr; background:var(--fill); border-radius:9px; padding:2px; margin-bottom:12px; }
-  .seg button { border:0; background:none; font:500 14px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; color:var(--ink); padding:7px; border-radius:7px; cursor:pointer; }
-  .seg button.on { background:var(--card); color:var(--accent); box-shadow:0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); font-weight:600; }
+  .seg { position:relative; display:grid; grid-template-columns:1fr 1fr; background:var(--fill); border-radius:9px; padding:2px; margin-bottom:12px; }
+  /* the white pill glides under the tapped option */
+  .seg::before { content:""; position:absolute; top:2px; bottom:2px; left:2px; width:calc(50% - 2px); border-radius:7px; background:var(--card);
+                 box-shadow:0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); transition:transform .42s cubic-bezier(.34,1.32,.5,1); }
+  .seg.right::before { transform:translateX(100%); }
+  .seg button { position:relative; border:0; background:none; font:600 14px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; color:var(--muted);
+                padding:7px; border-radius:7px; cursor:pointer; transition:color .25s, transform .15s; -webkit-tap-highlight-color:transparent; }
+  .seg button:active { transform:scale(.95); }
+  .seg button.on { color:var(--accent); }
+  #viaBox:not([hidden]), #dirBox:not([hidden]) { animation:segIn .3s ease-out; }
+  @keyframes segIn { from { opacity:0; transform:translateY(4px); } }
+  @media (prefers-reduced-motion: reduce) { .seg::before, .seg button { transition:none; } #viaBox, #dirBox { animation:none !important; } }
   .dirs { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:6px; }
   .dirs button { border:0; background:var(--fill); color:var(--ink); border-radius:10px; padding:10px 0; font:500 14px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; cursor:pointer; min-height:44px; }
   .dirs button.on { background:var(--grad); color:#fff; font-weight:600; }
@@ -1558,7 +1567,7 @@ const viaValues = () => mode === 'dir' ? [] : [...document.querySelectorAll('#vi
 const dirVal = () => (mode === 'dir' && dir !== '') ? +dir : null;
 function setMode(m) {
   mode = m;
-  $('modeVia').classList.toggle('on', m === 'via'); $('modeDir').classList.toggle('on', m === 'dir');
+  $('modeVia').classList.toggle('on', m === 'via'); $('modeDir').classList.toggle('on', m === 'dir'); document.querySelector('.seg').classList.toggle('right', m === 'dir');
   $('viaBox').hidden = m !== 'via'; $('dirBox').hidden = m !== 'dir';
   checkReach(); remember();
 }
