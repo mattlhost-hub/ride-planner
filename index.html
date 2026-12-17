@@ -715,6 +715,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .via { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center; }
   .via .found { grid-column:1 / -1; }
   .x { color:var(--err) !important; font-size:22px; }
+  /* the red minus only shows once there are 2+ via points (no via at all = use Direction) */
+  #vias:not(.multi) .via { grid-template-columns:minmax(0,1fr); }
+  #vias:not(.multi) .x { display:none; }
+  .add { display:inline-flex; align-items:center; gap:8px; }
+  .add .plus { width:22px; height:22px; border-radius:50%; background:var(--lane); color:#fff; display:grid; place-items:center; font-size:18px; font-weight:600; line-height:1; }
   .add { border:0; background:none; color:var(--accent); font:inherit; padding:2px 0; cursor:pointer; }
   .add:active { opacity:.5; }
   .datecell { display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -865,7 +870,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <div class="seg" role="tablist"><button type="button" id="modeVia" role="tab">Via points</button><button type="button" id="modeDir" role="tab">Direction</button></div>
         <div id="viaBox"><span class="lab">Towns (their centre) or addresses to ride through</span>
           <div id="vias"></div>
-          <button class="add" id="addVia" type="button">Add a via point</button></div>
+          <button class="add" id="addVia" type="button"><span class="plus" aria-hidden="true">+</span>Add a via point</button></div>
         <div id="dirBox" hidden><span class="lab">Head out this way, loop back home</span>
           <div class="dirs"><button type="button" data-d="0">North</button><button type="button" data-d="90">East</button><button type="button" data-d="180">South</button><button type="button" data-d="270">West</button><button type="button" data-d="">Any</button></div></div>
       </div>
@@ -1576,6 +1581,7 @@ function makeWheel(id, values, initial, onChange) {
 const wheelVal = id => $(id).dataset.v;
 
 // ---------- via rows ----------
+function syncVias() { $('vias').classList.toggle('multi', $('vias').children.length > 1); }
 function addVia(value = '') {
   const row = document.createElement('div');
   row.className = 'via';
@@ -1583,8 +1589,9 @@ function addVia(value = '') {
   const inp = row.querySelector('input');
   inp.value = value;
   inp.addEventListener('change', () => lookup(inp, row.querySelector('.found')));
-  row.querySelector('.x').onclick = () => { row.remove(); remember(); checkReach(); };
+  row.querySelector('.x').onclick = () => { row.remove(); syncVias(); remember(); checkReach(); };
   $('vias').appendChild(row);
+  syncVias();
   return inp;
 }
 let mode = 'via', dir = '';
