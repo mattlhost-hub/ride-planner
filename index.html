@@ -934,6 +934,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <input id="cartokey" placeholder="Leave empty for OpenStreetMap" autocomplete="off"></label>
     </details>
   </form>
+  <div id="status" aria-live="polite"></div>
+ </section>
+ <section id="rideView" hidden>
+  <div id="out"></div>
+ </section>
+  <!-- Keep outside both views: a dialog inside a hidden section never shows -->
   <dialog id="nameDlg">
     <form method="dialog" id="nameForm">
       <h3>Name your ride</h3>
@@ -943,11 +949,6 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <button class="btn main" value="ok" type="submit">Export</button></div>
     </form>
   </dialog>
-  <div id="status" aria-live="polite"></div>
- </section>
- <section id="rideView" hidden>
-  <div id="out"></div>
- </section>
   <p class="note">Routes: BRouter (OpenStreetMap data). Places: Nominatim. Weather: Open-Meteo. Map: Leaflet + OpenStreetMap. All free, called straight from this page.</p>
 </main>
 <script>
