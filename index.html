@@ -749,6 +749,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .dirs button { border:0; background:var(--fill); color:var(--ink); border-radius:10px; padding:10px 0; font:500 14px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; cursor:pointer; min-height:44px; }
   .dirs button.on { background:var(--grad); color:#fff; font-weight:600; }
   .found { display:block; font-size:13px; color:var(--muted); margin-top:6px; }
+  .sethome { border:0; background:none; padding:8px 0 4px; min-height:36px; font:500 14px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; color:var(--accent); cursor:pointer; }
+  .sethome[hidden] { display:none; }
   .found.ok { color:var(--lane); }
   .found.bad { color:var(--err); }
   .found.guess { color:var(--road); }
@@ -841,6 +843,12 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .wx b { font-size:17px; }
   .wx .icon { font-size:34px; line-height:1; }
   .wx small { color:var(--muted); display:block; font-size:13px; }
+  .wx3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+  .wx3 > div { background:var(--fill); border-radius:12px; padding:10px 4px; display:grid; justify-items:center; gap:3px; text-align:center; }
+  .wx3 .icon { font-size:28px; line-height:1.1; }
+  .wx3 b { font-size:16px; }
+  .wx3 small { color:var(--muted); font-size:13px; }
+  .wx3 svg { margin-top:8px; }
   .kit { font-size:15px; }
   .row { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:16px; font-size:15px; flex-wrap:wrap; }
   .btn { border:0; background:var(--fill); color:var(--accent); border-radius:12px; padding:10px 16px; font:500 15px -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif; cursor:pointer; min-height:44px; }
@@ -877,6 +885,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
   .acts4 { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
   .acts4 .btn { min-height:50px; font-size:16px; border-radius:14px; background:var(--card); box-shadow:0 1px 2px rgba(6,78,40,.08); }
   .acts4 .btn.main { background:var(--grad); }
+  .ridemsg { font-size:14px; color:var(--muted); text-align:center; margin:12px 8px 0; }
+  .ridemsg:empty { display:none; }
   .acts4 .btn.edit { color:var(--accent2); }
   dialog { border:0; border-radius:14px; padding:20px 16px 12px; width:min(320px, 90vw); background:var(--card); color:var(--ink);
            box-shadow:0 20px 60px rgba(0,0,0,.3); text-align:center; }
@@ -896,9 +906,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
     <div class="group">
       <div class="cell"><span class="lab">Start: street and number, then town</span>
         <div class="line"><input id="start" required placeholder="Prinsengracht 263, Amsterdam" autocomplete="street-address" aria-label="Start address">
-          <button class="icon-btn" id="home" type="button" title="Home: Amsterdam Centraal" aria-label="Use home address">
+          <button class="icon-btn" id="home" type="button" title="Home" aria-label="Use home address">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg></button></div>
-        <span class="found" id="startFound"></span></div>
+        <span class="found" id="startFound"></span>
+        <button class="sethome" id="setHome" type="button" hidden>Save as home</button></div>
       <div class="cell">
         <div class="seg" role="tablist"><button type="button" id="modeVia" role="tab">Via points</button><button type="button" id="modeDir" role="tab">Direction</button></div>
         <div id="viaBox"><span class="lab">Towns (their centre) or addresses to ride through</span>
@@ -1039,6 +1050,7 @@ async function getJSON(url, tries = 4) {
       // TypeError "Failed to fetch" = the browser itself refused the connection (blocked page,
       // no internet). Retrying won't help, so say what's going on instead.
       if (e instanceof TypeError) throw new Error(OFFLINE_MSG);
+      if (e.message === BUSY_MSG) throw e;
       last = e.message;
     }
     await sleep(5000 * (i + 1));
@@ -1074,8 +1086,8 @@ async function fuzzy(q) {
 async function geocode(q) {
   if (geoCache[q]) return geoCache[q];
   // Searches only the countries above, so "Kerkstraat 1, Edam" can't land on another continent.
-  // Street and number without a town ("Kerkstraat 1"): look in Amsterdam first, since Rotterdam,
-  // Haarlem and Utrecht have a Kerkstraat too. No number ("Edam", "Schiphol"): try it as a town or
+  // Street and number without a town ("Kerkstraat 1"): look in Amsterdam first, since many towns
+  // share street names. No number ("Edam", "Schiphol"): try it as a town or
   // village first, whose point is its centre, then as any place.
   const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&addressdetails=1&countrycodes=' + COUNTRIES + '&q=' + encodeURIComponent(q);
   const hasNumber = /\d/.test(q);
@@ -1142,8 +1154,10 @@ function uTurns(track) {
   return n;
 }
 async function brouter(points) {
-  const wait = 2500 - (Date.now() - lastRoute); if (wait > 0) await sleep(wait);
-  lastRoute = Date.now();
+  // Reserve the next slot, so a Reverse during a search still keeps requests 2.5 s apart.
+  const at = Math.max(Date.now(), lastRoute + 2500), wait = at - Date.now();
+  lastRoute = at;
+  if (wait > 0) await sleep(wait);
   const lonlats = points.map(p => `${p[1].toFixed(6)},${p[0].toFixed(6)}`).join('|');
   const j = await getJSON(`${BROUTER}?lonlats=${lonlats}&profile=${PROFILE}&alternativeidx=0&format=geojson`, 3);
   const f = j.features[0];
@@ -1152,7 +1166,7 @@ async function brouter(points) {
     let m = 0; for (let i = 1; i < track.length; i++) m += hav(track[i - 1], track[i]) * 1000;
     f.properties['track-length'] = String(Math.round(m));
   }
-  return { track, props: f.properties };
+  return { track, props: f.properties, pts: points, km: +f.properties['track-length'] / 1000 };
 }
 
 // ---------- analysis ----------
@@ -1197,6 +1211,28 @@ function analyse(props) {
 const score = c => c.kinds.lane - 3 * c.kinds.gravel - 2 * Math.abs(c.km - c.target) / c.target * 100
   - 1.5 * c.overlap - 100 * Math.max(0, 0.85 - c.half) - (c.free ? 1.2 : 0.5) * c.town - 60 * c.uturns;
 
+// Everything the page needs to know about one routed loop. ctx: start, target, vias, free (no via point).
+function candidate(r, ctx) {
+  return { track: r.track, pts: r.pts, km: r.km, target: ctx.target, free: ctx.free,
+           ascent: Math.round(+r.props['filtered ascend'] || 0), ...analyse(r.props),
+           overlap: overlapPct(r.track), half: halfwayRatio(r.track, ctx.start), uturns: uTurns(r.track),
+           missed: ctx.vias.map(x => ({ name: x.short, km: Math.min(...r.track.map(p => hav(p, x.p))) })).filter(m => m.km > 0.5) };
+}
+// A loop worth showing straight away; `within` is how far off the asked distance it may be.
+const good = (c, within) => !c.uturns && c.town <= (c.free ? 25 : 40) && c.kinds.lane >= 55 && c.kinds.gravel <= 3
+  && c.overlap < 12 && c.half >= 0.8 && Math.abs(c.km - c.target) / c.target < within;
+// Nearly the same ride: over 80% of one lies within 200 m of the other.
+function sameRide(a, b) {
+  const pa = resample(a.track, 0.3).filter((_, i) => i % 3 === 0), pb = resample(b.track, 0.15);
+  return pa.filter(p => pb.some(q => hav(p, q) < 0.2)).length / pa.length > 0.8;
+}
+// The best few different loops, best first. Loops far worse than the best aren't worth offering.
+function pickTop(cands, kept = []) {
+  const sorted = [...cands].sort((a, b) => score(b) - score(a)), top = [...kept];
+  for (const c of sorted) if (top.length < 3 && score(c) > score(sorted[0]) - 60 && !top.some(t => t === c || sameRide(t, c))) top.push(c);
+  return top;
+}
+
 // ---------- candidate loops ----------
 function viaWaypoints(start, via, side, f, narrow, d) {
   const vb = bearing(start, via), L = hav(start, via);
@@ -1205,24 +1241,44 @@ function viaWaypoints(start, via, side, f, narrow, d) {
   return [w1, via, w2];
 }
 let lastRouteError = '';
-async function tune(makePts, target, init, step) {
-  let x = init, best = null;
+// Points the routing server couldn't reach (water, an isolated path) and where they were moved to, so the
+// next shapes don't ask for the same dead spot again.
+const movedPts = new Map();
+const ptKey = p => p[0].toFixed(5) + ',' + p[1].toFixed(5);
+const settle = p => { for (let i = 0; i < 6 && movedPts.has(ptKey(p)); i++) p = movedPts.get(ptKey(p)); return p; };
+// Which point the server is complaining about: "section 2" runs from point 2 to point 3.
+function badPoint(msg) {
+  let m = /(target|start) island detected for section (\d+)/i.exec(msg);
+  if (m) return +m[2] + (/target/i.test(m[1]) ? 1 : 0);
+  m = /via(\d+)-position not mapped/i.exec(msg);
+  return m ? +m[1] : -1;
+}
+// Routes one loop shape at up to 4 sizes and returns every loop found, so the choice between them can
+// weigh repeated roads and U-turns, not only the distance. "fixed" points (start, via) never move.
+async function tune(makePts, target, init, step, fixed = []) {
+  let x = init; const found = [];
+  const isFixed = p => fixed.some(f => hav(f, p) < 0.01);
   for (let i = 0; i < 4; i++) {
+    const asked = makePts(x), pts = asked.map(p => isFixed(p) ? p : settle(p));
     let r;
-    try { r = await brouter(makePts(x)); }
+    try { r = await brouter(pts); }
     catch (e) {
       lastRouteError = e.message;
-      // A waypoint fell in water or off the road network: pull it in and try again.
-      if (/island|not mapped|no track/i.test(e.message) && i < 3) { x *= 0.6; continue; }
-      if (best) return best;
+      if (/island|not mapped|no track/i.test(e.message) && i < 3) {
+        const k = badPoint(e.message), p = pts[k];
+        // Move just the bad point 1.5 km towards the start; without a culprit, shrink the whole shape.
+        if (p && !isFixed(p)) movedPts.set(ptKey(p), offset(p, bearing(p, pts[0]), Math.min(1.5, hav(p, pts[0]) / 2)));
+        else x *= 0.6;
+        continue;
+      }
+      if (found.length) return found;
       throw e;
     }
-    const km = +r.props['track-length'] / 1000;
-    if (!best || Math.abs(km - target) < Math.abs(best.km - target)) best = { ...r, km };
-    if (Math.abs(km - target) / target < 0.05) break;
-    x = step(x, km);
+    found.push(r);
+    if (Math.abs(r.km - target) / target < 0.05) break;
+    x = step(x, r.km);
   }
-  return best;
+  return found;
 }
 function loopPts(start, b, r) {
   return [-40, 0, 40].map((a, i) => offset(start, b + a, r * (i === 1 ? 1.3 : 1)));
@@ -1239,13 +1295,13 @@ function multiJobs(start, vias, target, base) {
   const baseKm = base.km;
   const pts = [start, ...vias, start];
   const c = pts.slice(0, -1).reduce((a, p) => [a[0] + p[0] / (pts.length - 1), a[1] + p[1] / (pts.length - 1)], [0, 0]);
-  const list = [async () => base];  // the plain loop through the via points, already routed
+  const list = [async () => [base]];  // the plain loop through the via points, already routed
   if (baseKm >= target * 0.95) return list;
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const out = hav(c, mid) > 0.5 ? bearing(c, mid) : bearing(a, b) + 90;
     list.push(() => tune(d => [...pts.slice(0, i + 1), offset(mid, out, d), ...pts.slice(i + 1)], target,
-                         Math.max(1, (target - baseKm) / 2.2), (d, km) => Math.min(60, Math.max(0.5, d + (target - km) / 2.2))));
+                         Math.max(1, (target - baseKm) / 2.2), (d, km) => Math.min(60, Math.max(0.5, d + (target - km) / 2.2)), pts));
   }
   return list;
 }
@@ -1256,7 +1312,7 @@ function jobs(start, via, target, dir = null) {
     // beyond it in the same direction, so the far end is still around halfway.
     const vb = bearing(start, via), list = [];
     for (const a of [0, -30, 30, -60, 60])
-      list.push(() => tune(r => [start, via, ...loopPts(start, vb + a, r), start], target, target / (2 * Math.PI) * 0.8, (r, km) => r * target / km));
+      list.push(() => tune(r => [start, via, ...loopPts(start, vb + a, r), start], target, target / (2 * Math.PI) * 0.8, (r, km) => r * target / km, [start, via]));
     return list;
   }
   if (via) {
@@ -1265,7 +1321,7 @@ function jobs(start, via, target, dir = null) {
     for (const [side, f, n] of [[-1, .5, .15], [1, .5, .15], [-1, .5, .08], [1, .5, .08], [-1, .7, .15], [1, .7, .15]]) {
       const d0 = Math.max(2, (target / 1.25 - 2 * L) / 2.5);
       list.push(() => tune(d => [start, ...viaWaypoints(start, via, side, f, n, d), start], target, d0,
-                           (d, km) => Math.min(40, Math.max(0.5, d + (target - km) / 2.5))));
+                           (d, km) => Math.min(40, Math.max(0.5, d + (target - km) / 2.5)), [start, via]));
     }
     return list;
   }
@@ -1276,28 +1332,16 @@ function jobs(start, via, target, dir = null) {
     return [90, 105, 120].map(b => () => tune(r => [start, ...AMSTEL,
       ...[[60, 1], [15, 1.3], [-10, 1]].map(([a, k]) => offset(start, b + a, r * k)), start], target, target / (2 * Math.PI) * 0.9,
       // ~12 km of the ride (the Amstel stretch) doesn't grow with r, so scale only the rest
-      (r, km) => r * Math.min(1.8, Math.max(0.5, (target - 12) / Math.max(5, km - 12)))));
+      (r, km) => r * Math.min(1.8, Math.max(0.5, (target - 12) / Math.max(5, km - 12))), [start, ...AMSTEL]));
   // A direction picked (north = 0, east = 90...): loops centred on it and 30° either side.
   const bearings = dir == null ? [0, 60, 120, 180, 240, 300] : [dir, dir - 30, dir + 30, dir - 15, dir + 15];
   return bearings.map(b => () => tune(r => {
     const w = [-40, 0, 40].map((a, i) => offset(start, b + a, r * (i === 1 ? 1.3 : 1)));
     return [start, ...w, start];
-  }, target, target / (2 * Math.PI) * 0.85, (r, km) => r * target / km));
+  }, target, target / (2 * Math.PI) * 0.85, (r, km) => r * target / km, [start]));
 }
 
 // ---------- weather ----------
-function clothing(w) {
-  const feels = Math.min(...w.map(x => x.apparent_temperature)), rain = Math.max(...w.map(x => x.precipitation_probability || 0));
-  const gust = Math.max(...w.map(x => x.wind_gusts_10m));
-  const kit = feels < 0 ? ['thermal winter jacket','thermal bib tights','base layer','winter gloves','overshoes','skull cap','neck gaiter']
-    : feels < 5 ? ['winter jacket or thermal jersey + windproof','thermal bib tights','base layer','thermal gloves','overshoes','cap or headband']
-    : feels < 10 ? ['long-sleeve thermal jersey','bib tights or knee warmers','base layer','light full-finger gloves','toe covers']
-    : feels < 15 ? ['short-sleeve jersey + arm warmers','bib shorts + knee warmers','light base layer','gilet']
-    : feels < 22 ? ['short-sleeve jersey','bib shorts','gilet in your pocket'] : ['light summer jersey','bib shorts','extra bottle','sunscreen'];
-  if (rain >= 40) kit.push('waterproof rain jacket'); else if (rain >= 20) kit.push('packable rain cape');
-  if (gust >= 40) kit.push(`windproof layer (gusts up to ${Math.round(gust)} km/h)`);
-  return kit;
-}
 function wxIcon(c) {
   if (c == null) return '🌡️'; if (c === 0) return '☀️'; if (c <= 2) return '🌤️'; if (c === 3) return '☁️';
   if (c <= 48) return '🌫️'; if (c <= 57) return '🌦️'; if (c <= 67 || (c >= 80 && c <= 82)) return '🌧️';
@@ -1337,6 +1381,10 @@ async function ferryHours(ferries) {
       f.seasonal = t.seasonal || null;
     }
   } catch {}
+}
+async function addFerries(cands) {
+  for (const c of cands) await nameFerries(c.ferries);
+  await ferryHours(cands.flatMap(c => c.ferries));
 }
 async function nameFerries(ferries) {
   for (const f of ferries) {
@@ -1440,8 +1488,24 @@ function ferryRow(f) {
 }
 function hm(km, v) { const m = Math.round(km / v * 60); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; }
 
+// Weather at the start, halfway and the finish (at 25 km/h), plus the wettest hour if it's in between.
+function weatherHtml(c) {
+  if (!ride.weather) return `<div class="sec">Weather</div><div class="kit">The forecast service didn't answer, so there's no weather this time. Try again in a while.</div>`;
+  const t0 = new Date(ride.time).getTime(), end = t0 + c.km / 25 * 3600e3;
+  const at = t => ride.weather.reduce((b, w) => Math.abs(new Date(w.time) - t) < Math.abs(new Date(b.time) - t) ? w : b);
+  const clock = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const stops = [['Start', t0], ['Halfway', (t0 + end) / 2], ['Finish', end]].map(([l, t]) => [l, t, at(t)]);
+  const rain = w => w.precipitation_probability ?? -1;
+  const wet = ride.weather.filter(w => new Date(w.time) >= t0 - 1800e3 && new Date(w.time) <= end + 1800e3).reduce((a, b) => rain(b) > rain(a) ? b : a, stops[0][2]);
+  return `<div class="sec">Weather along the ride</div>
+    <div class="wx3">${stops.map(([l, t, w]) => `<div><small>${l} · ${clock(t)}</small><span class="icon">${wxIcon(w.weather_code)}</span>
+      <b>${Math.round(w.temperature_2m)}°C</b><small>feels ${Math.round(w.apparent_temperature)}°C</small><small>rain ${w.precipitation_probability ?? '?'}%</small>
+      ${compass(w.wind_direction_10m)}<b>${Math.round(w.wind_speed_10m)} km/h</b><small>from ${dirName(w.wind_direction_10m)}</small><small>gusts ${Math.round(w.wind_gusts_10m)}</small></div>`).join('')}</div>
+    ${rain(wet) > Math.max(...stops.map(x => rain(x[2]))) ? `<p class="fnote">Highest rain chance on the way: ${rain(wet)}% around ${clock(wet.time)}.</p>` : ''}
+    <p class="fnote">Forecast for the start location, riding at 25 km/h.</p>`;
+}
 function show() {
-  const c = ride.cands[ride.i], w = ride.now, types = [['lane','Bike lane'],['road','Road'],['other','Cobble'],['gravel','Gravel']];
+  const c = ride.cands[ride.i], types = [['lane','Bike lane'],['road','Road'],['other','Cobble'],['gravel','Gravel']];
   const when = new Date(ride.time).toLocaleString('en-GB', { weekday:'long', day:'numeric', month:'long', hour:'2-digit', minute:'2-digit' });
   const warned = ride.warn || c.missed.length;
   $('out').innerHTML = `<div class="flip${ride.flipped ? ' flipped' : ''}" id="flip"><div class="flipper">
@@ -1451,18 +1515,12 @@ function show() {
     <div class="info">
       ${ride.warn ? `<div class="warn">⚠️ ${esc(ride.warn)}</div>` : ''}
       ${c.missed.map(m => `<div class="warn">⚠️ This loop passes ${m.km.toFixed(1)} km from ${esc(m.name)}, not through it.</div>`).join('')}
-      <div class="big"><b>${c.km.toFixed(1)} km</b><span>↗ ${c.ascent} m</span><span>option ${ride.i + 1} of ${ride.cands.length}</span></div>
+      <div class="big"><b>${c.km.toFixed(1)} km</b><span>↗ ${c.ascent} m</span><span id="optNo"></span></div>
       <div class="bar">${types.map(([t]) => `<div style="width:${c.kinds[t]}%;background:${COLORS[t]}"></div>`).join('')}</div>
       <div class="legend">${types.map(([t, l]) => `<span><span class="dot" style="background:${COLORS[t]}"></span>${l} ${c.kinds[t]}%</span>`).join('')}</div>
       <div class="sec">Riding time</div>
       <div class="times">${[25, 28, 30].map(v => `<div><b>${hm(c.km, v)}</b><span>at ${v} km/h</span></div>`).join('')}</div>
-      ${w ? `      <div class="sec">Weather at the start</div>
-      <div class="wx">
-        <div><span class="icon">${wxIcon(w.weather_code)}</span><div><b>${Math.round(w.temperature_2m)}°C</b>
-          <small>feels ${Math.round(w.apparent_temperature)}°C</small><small>rain ${w.precipitation_probability ?? '?'}%</small></div></div>
-        <div>${compass(w.wind_direction_10m)}<div><b>${Math.round(w.wind_speed_10m)} km/h</b>
-          <small>from ${dirName(w.wind_direction_10m)}</small><small>gusts ${Math.round(w.wind_gusts_10m)} km/h</small></div></div>
-      </div>` : `<div class="sec">Weather</div><div class="kit">The forecast service didn't answer, so there's no weather this time. Try again in a while.</div>`}
+      ${weatherHtml(c)}
       ${c.ferries.length ? `<div class="sec">Ferries</div><div class="ferries">${c.ferries.map(f => ferryRow(f)).join('')}</div>
         <p class="fnote">Opening times come from OpenStreetMap and can be out of date. Many small ferries (ponts) in Noord-Holland only run in summer or in daytime: check before you ride.</p>` : ''}
       <div class="row"><span>${clockwise(c.track) ? '↻ Clockwise' : '↺ Anticlockwise'} · ${Math.round(c.overlap)}% ridden twice · ${c.town}% town streets</span></div>
@@ -1471,22 +1529,49 @@ function show() {
     </div>
     <div class="acts4">
       <button class="btn" id="rev" type="button">⇄ Reverse</button>
-      <button class="btn" id="next" type="button" ${ride.cands.length < 2 ? 'disabled' : ''}>Other route</button>
+      <button class="btn" id="next" type="button" >Other route</button>
       <button class="btn main" id="gpx" type="button">Download GPX</button>
-      <button class="btn edit" id="edit" type="button">Edit inputs</button></div>`;
+      <button class="btn edit" id="edit" type="button">Edit inputs</button></div>
+    <p class="ridemsg" id="rideMsg" aria-live="polite"></p>`;
+  syncOptions();
   drawMap(c);
   const flip = on => { ride.flipped = on; $('flip').classList.toggle('flipped', on); };
   map.on('click', () => flip(true));
   $('back').onclick = e => { if (!e.target.closest('a,button')) flip(false); };
-  $('rev').onclick = () => { reverse(c); show(); };
+  $('rev').onclick = () => reverse(c);
   $('next').onclick = () => { ride.i = (ride.i + 1) % ride.cands.length; ride.flipped = false; show(); };
   $('gpx').onclick = () => askName(c);
   $('edit').onclick = () => { if (location.hash === '#ride') history.back(); else openInputs(); };
 }
-function reverse(c) {
-  c.track.reverse();
-  for (const f of c.ferries) f.km = Math.round((c.km - f.km) * 10) / 10;
-  c.ferries.sort((a, b) => a.km - b.km);
+// Ride the loop the other way: routed again, because one-way cycle paths can't just be ridden backwards.
+// Both directions are kept, so switching back is instant.
+async function reverse(c) {
+  const mine = ride, i = ride.i;
+  if (!c.other) {
+    $('rev').disabled = true; $('rev').textContent = 'Reversing…'; $('rideMsg').textContent = '';
+    let msg = '';
+    try {
+      const r = candidate(await brouter([...c.pts].reverse()), mine.ctx);
+      if (r.uturns > c.uturns || r.overlap > c.overlap + 10 || Math.abs(r.km - c.km) / c.km > 0.1)
+        msg = "This loop doesn't work well the other way round: one-way paths would add detours. Try Other route.";
+      else {
+        await addFerries([r]);
+        r.other = c; r.origin = c; c.other = r;
+      }
+    } catch (e) { msg = "Couldn't reverse the ride: " + (e.message === BUSY_MSG || e.message === OFFLINE_MSG ? e.message : 'the routing server gave no answer. Try again in a minute.'); }
+    if (ride !== mine || ride.i !== i) return;  // another option or plan is on screen by now
+    if (!c.other) { $('rev').disabled = false; $('rev').textContent = '⇄ Reverse'; $('rideMsg').textContent = msg; return; }
+  }
+  mine.cands[i] = c.other;
+  if (!$('rideView').hidden) show();
+}
+// "Other route" while the search is still adding options in the background.
+function syncOptions() {
+  const n = ride.cands.length;
+  if (!$('next')) return;
+  $('next').disabled = n < 2;
+  $('next').textContent = n < 2 && ride.searching ? 'Finding more…' : 'Other route';
+  $('optNo').textContent = `option ${ride.i + 1} of ${n}`;
 }
 function drawMap(c) {
   if (map) map.remove();
@@ -1548,8 +1633,10 @@ function download(c, chosen) {
   document.body.appendChild(a); a.click(); a.remove();
 }
 
+let planId = 0;
 async function plan(e) {
   e.preventDefault();
+  const id = ++planId;  // a newer plan stops this one's background search
   const startQ = $('start').value.trim(), viaQs = viaValues(), time = `${$('date').value}T${wheelVal('hh')}:${wheelVal('mm')}`,
         asked = +$('dist').value;
   let target = asked;
@@ -1580,18 +1667,34 @@ async function plan(e) {
     let weather = null;
     try { weather = await forecast(s.p, time, target / 25); }
     catch (err) { if (err.message === OFFLINE_MSG) throw err; console.warn('forecast failed:', err.message); }
-    const list = vs.length > 1 ? multiJobs(s.p, ordered.map(x => x.p), target, base) : jobs(s.p, v && v.p, target, vs.length ? null : dirVal()), cands = [];
+    const list = vs.length > 1 ? multiJobs(s.p, ordered.map(x => x.p), target, base) : jobs(s.p, v && v.p, target, vs.length ? null : dirVal());
+    const ctx = { start: s.p, target, vias: vs, free: !vs.length }, cands = [];
+    const heading = surprise != null ? ['north','north-east','east','south-east','south','south-west','west','north-west'][Math.round(surprise / 45) % 8] + ' (surprise!)'
+                                     : { 0: 'north', 90: 'east', 180: 'south', 270: 'west' }[dirVal()] || '';
+    let mine = null;  // this plan's ride, once it's on screen
+    const open = async top => {
+      status('Checking ferry crossings…', 0.95);
+      await addFerries(top);
+      if (id !== planId) return;
+      mine = ride = { dirName: heading, cands: top, i: 0, ctx, start: s.p, startQ, viaQ: vs.map(x => x.short.replace(/ \(centre\)$/, '')).join(', '),
+                      target, asked, warn, time, weather, searching: true };
+      await finishGo();
+      status('');
+      openRide();
+      $('go').disabled = $('surprise').disabled = false; surprise = null;
+    };
     for (let i = 0; i < list.length; i++) {
-      status(`Trying loop shape ${i + 1} of ${list.length}… (the free routing server is slow; this takes a few minutes)`, 0.08 + 0.85 * i / list.length);
+      if (!mine) status(`Trying loop shape ${i + 1} of ${list.length}… (the free routing server is slow; this takes a few minutes)`, 0.08 + 0.85 * i / list.length);
       try {
-        const r = await list[i]();
-        const a = analyse(r.props);
-        cands.push({ track: r.track, km: r.km, target, ascent: Math.round(+r.props['filtered ascend'] || 0), ...a,
-                     overlap: overlapPct(r.track), half: halfwayRatio(r.track, s.p), free: !vs.length, uturns: uTurns(r.track) });
-        // Saves time: once two loops already tick every box, skip the remaining shapes.
-        const good = c => !c.uturns && c.town <= (c.free ? 25 : 40) && c.kinds.lane >= 55 && c.kinds.gravel <= 3 && c.overlap < 12 && c.half >= 0.8 && Math.abs(c.km - c.target) / c.target < 0.06;
-        if (i >= 2 && cands.filter(good).length >= 2) break;
+        const routed = await list[i]();
+        if (id !== planId) return;
+        for (const r of routed) cands.push(candidate(r, ctx));
+        // Show the first good loop right away; the other options arrive while you look at it.
+        if (!mine && cands.some(c => good(c, 0.15))) await open([cands.filter(c => good(c, 0.15)).sort((a, b) => score(b) - score(a))[0]]);
+        // Saves time: once two different loops tick every box, skip the remaining shapes.
+        if (i >= 2 && pickTop(cands.filter(c => good(c, 0.06))).length >= 2) break;
       } catch (err) {
+        if (id !== planId) return;
         console.warn('shape skipped:', err.message);
         if (err.message === BUSY_MSG || err.message === OFFLINE_MSG) {
           if (!cands.length) throw err;
@@ -1601,24 +1704,16 @@ async function plan(e) {
     }
     if (!cands.length) throw new Error('No route found. ' + (lastRouteError ? `The routing server said: "${lastRouteError}". ` : '') +
                                        'Try again in a few minutes, or another via point or distance.');
-    cands.sort((a, b) => score(b) - score(a));
-    const top = [];
-    for (const c of cands) if (top.length < 3 && !top.some(t => Math.abs(t.km - c.km) < 0.3 && Math.abs(t.overlap - c.overlap) < 1)) top.push(c);
-    status('Naming ferry crossings…', 0.95);
-    for (const c of top) await nameFerries(c.ferries);
-    status('Looking up ferry opening times…', 0.97);
-    await ferryHours(top.flatMap(c => c.ferries));
-    const t0 = new Date(time).getTime();
-    const now = weather && weather.reduce((b, w) => Math.abs(new Date(w.time) - t0) < Math.abs(new Date(b.time) - t0) ? w : b);
-    for (const c of top) c.missed = vs.map(x => ({ name: x.short, km: Math.min(...c.track.map(p => hav(p, x.p))) })).filter(m => m.km > 0.5);
-    ride = { dirName: surprise != null ? ['north','north-east','east','south-east','south','south-west','west','north-west'][Math.round(surprise / 45) % 8] + ' (surprise!)'
-                                     : { 0: 'north', 90: 'east', 180: 'south', 270: 'west' }[dirVal()] || '', cands: top, i: 0, start: s.p, startQ, viaQ: vs.map(x => x.short.replace(/ \(centre\)$/, '')).join(', '), target, asked, warn, time, now, kit: weather ? clothing(weather) : null };
-    await finishGo();
-    status('');
-    openRide();
+    if (!mine) await open(pickTop(cands));
+    else {
+      const extra = pickTop(cands, [mine.cands[0].origin || mine.cands[0]]).slice(1);
+      await addFerries(extra);
+      mine.cands.push(...extra);
+    }
+    if (mine) { mine.searching = false; if (ride === mine) syncOptions(); }
   } catch (err) {
     status(err.message, null, true);
-  } finally { $('go').disabled = false; $('surprise').disabled = false; surprise = null; resetGo(); }
+  } finally { if (id === planId) { $('go').disabled = false; $('surprise').disabled = false; surprise = null; resetGo(); } }
 }
 
 // ---------- start ----------
@@ -1728,7 +1823,7 @@ async function lookup(inp, o) {
     if (inp.value.trim() !== q) return;  // changed while we were looking it up (e.g. the home button)
     o.className = g.guessed ? 'found guess' : 'found ok';
     o.textContent = g.guessed ? `? Not found as typed. Using: ${g.short}` : '✓ Found: ' + g.short;
-    checkReach(); remember();
+    checkReach(); remember(); syncHome();
   } catch (e) { if (inp.value.trim() === q) { o.className = 'found bad'; o.textContent = e.message; } }
 }
 
@@ -1752,7 +1847,25 @@ makeWheel('mm', ['00', '15', '30', '45'], saved.mm || '00', remember);
 $('dist').value = saved.target || 80;
 $('dist').addEventListener('input', () => { checkReach(); remember(); });
 $('start').addEventListener('change', () => lookup($('start'), $('startFound')));
-$('home').onclick = () => { $('start').value = 'Amsterdam Centraal'; lookup($('start'), $('startFound')); };
+// Your home address stays on this phone (localStorage), never in this page's public code.
+const homeAddr = () => { try { return localStorage.getItem('ride-home') || ''; } catch { return ''; } };
+function syncHome() {  // offer "Save as home" when the start was found and isn't home already
+  const q = $('start').value.trim();
+  $('setHome').hidden = !geoCache[q] || q === homeAddr();
+}
+$('home').onclick = () => {
+  const h = homeAddr();
+  if (h) { $('start').value = h; lookup($('start'), $('startFound')); return; }
+  $('startFound').className = 'found';
+  $('startFound').textContent = 'No home saved yet. Type your address here, then tap "Save as home".';
+  $('start').focus(); $('start').select();
+};
+$('setHome').onclick = () => {
+  try { localStorage.setItem('ride-home', $('start').value.trim()); } catch {}
+  syncHome();
+  $('startFound').className = 'found ok'; $('startFound').textContent = '✓ Saved as home, on this phone only';
+};
+$('start').addEventListener('input', syncHome);
 // Look up the remembered start and via points right away, so the found addresses and any warning show on load.
 setTimeout(async () => {
   await lookup($('start'), $('startFound'));
